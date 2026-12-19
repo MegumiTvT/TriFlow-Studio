@@ -237,7 +237,7 @@ function fillPreset(url,model,name){
 const EFFORT_META={minimal:{label:'极低',order:0},low:{label:'低',order:1},medium:{label:'中',order:2},high:{label:'高',order:3},xhigh:{label:'极高',order:4},extra:{label:'极高',order:4},max:{label:'最大',order:5}}
 const CODEX_EFFORTS=[{id:'',label:'默认'},{id:'low',label:'低'},{id:'medium',label:'中'},{id:'high',label:'高'},{id:'xhigh',label:'极高'}]
 function settingsSig(){
- return [state.modelGroups.agy.activeId,state.modelGroups.agy.items.length,state.modelGroups.codex.activeId,state.modelGroups.codex.effort||'',state.modelGroups.codex.items.length,state.modelGroups.dsh.activeId,state.modelGroups.dsh.items.length].join('|')
+ return [state.modelGroups.agy.activeId,state.modelGroups.agy.items.length,state.modelGroups.codex.activeId,state.modelGroups.codex.effort||'',state.modelGroups.codex.items.length,state.modelGroups.dsh.activeId,state.modelGroups.dsh.items.map(i=>i.id+':'+i.model).join(',')].join('|')
 }
 function parseEffortVariant(item){
  const nm=String(item.name||'').match(/^(.*?)\s*\((Minimal|Low|Medium|High|XHigh|Extra|Max)\)\s*$/i)
@@ -391,8 +391,8 @@ function settings(page='groups',focus){
  }
  const sig=settingsSig()
  openModal('设置',tabs+`<div id="groupList" data-active="${sig}">${section('agy')}${section('codex')}${section('dsh')}</div>
- <div class="approval-actions"><p class="group-note">仅向所选模型发送 TRIFLOW_OK 测试短句，可能消耗额度。三个成员各管各自独立会话，互不串台。</p>
- <button class="btn-outline" onclick="closeModal()">关闭</button></div>`)
+ <div class="approval-actions"><p class="group-note">仅向所选模型发送 TRIFLOW_OK 测试短句（25 秒超时可随时取消）。三个成员各管各自独立会话，互不串台。</p>
+ <div style="display:flex;gap:8px"><button class="btn-outline" type="button" onclick="retest()">↻ 刷新模型列表</button><button class="btn-outline" onclick="closeModal()">关闭</button></div></div>`)
  for(const panel of all('[data-section]')){
    const id=panel.dataset.section
    const save=panel.querySelector('.save-engine')

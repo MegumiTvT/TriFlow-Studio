@@ -130,7 +130,7 @@ export async function start({
   const dsh = agents.find(a => a.id === 'dsh')
 
   let agyModels = []
-  const discoveredDsh = normalizeDiscovered(await listGroups(new AbortController().signal, dsh.dir))
+  let discoveredDsh = normalizeDiscovered(await listGroups(new AbortController().signal, dsh.dir))
 
   function customPublicFor(agentId) {
     return groups.publicGroups(
@@ -287,7 +287,20 @@ export async function start({
 
   let checking
   function detect() {
-    return checking ??= Promise.all(agents.map(async a => {
+    return checking ??= Promise.resolve().then(async () => {
+      try {
+        const fresh = normalizeDiscovered(await listGroups(signal, dsh.dir))
+        if (fresh.length || !customPublicFor('dsh').length) {
+          discoveredDsh = fresh
+          const allDsh = allDshPublicItems()
+          if (state.groupId && !allDsh.some(g => g.id === state.groupId)) {
+            const prefix = state.groupId.split('-')[0]
+            const next = allDsh.find(g => g.id === prefix || g.name.toLowerCase() === prefix) || allDsh[0]
+            state.groupId = next ? next.id : null
+          }
+        }
+      } catch {}
+    }).then(() => Promise.all(agents.map(async a => {
       if (['working', 'reviewing'].includes(a.status)) return
       if (switching.has(a.id)) return
       const group = choice(a.id)
@@ -308,7 +321,7 @@ export async function start({
         Object.assign(result, { status: 'offline', statusText: '受限', activity: denied, retry: true })
       } else result.retry = false
       if (!signal.aborted && !['working', 'reviewing'].includes(a.status)) status(a, result)
-    })).then(() => emit('state', snapshot())).finally(() => { checking = null })
+    }))).then(() => emit('state', snapshot())).finally(() => { checking = null })
   }
 
   function message(c, sender, text, card, metadata = {}) {
