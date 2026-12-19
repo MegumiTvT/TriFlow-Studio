@@ -173,7 +173,7 @@ async function run(options) {
   child.stderr.on('data', chunk => { stderr += chunk; });
   child.stdin.on('error', () => {});
   child.stdin.end(options.task);
-  const timer = setTimeout(() => { timedOut = true; child.kill(); }, options.timeoutMs || 180000);
+  const timer = setTimeout(() => { timedOut = true; child.kill(); }, options.timeoutMs || 1200000);
   const stopChild = () => { try { child.kill(); } catch {} };
   process.once('SIGTERM', stopChild);
   process.once('SIGINT', stopChild);
@@ -194,7 +194,15 @@ async function run(options) {
     } catch {}
   }
   const sessionId = events.find(event => event.type === 'session')?.sessionId;
-  const finalText = events.findLast(event => event.type === 'final')?.text || '';
+  const finalEvent = events.findLast(event => event.type === 'final');
+  const finalText = finalEvent?.text || '';
+  const usageEvent = [...events].reverse().find(e => e?.usage || e?.tokenUsage || Number.isFinite(e?.inputTokens) || Number.isFinite(e?.promptTokens));
+  const rawUsage = usageEvent?.usage || usageEvent?.tokenUsage || usageEvent;
+  const usedTokens = Number(rawUsage?.totalTokens ?? rawUsage?.total_tokens ?? ((Number(rawUsage?.inputTokens ?? rawUsage?.promptTokens ?? rawUsage?.prompt_tokens ?? 0) + Number(rawUsage?.outputTokens ?? rawUsage?.completionTokens ?? rawUsage?.completion_tokens ?? 0)) || NaN));
+  const maxTokens = Number(rawUsage?.contextWindow ?? rawUsage?.maxTokens ?? rawUsage?.max_tokens ?? NaN);
+  const usage = Number.isFinite(usedTokens) && usedTokens > 0
+    ? { usedTokens: Math.round(usedTokens), ...(Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens: Math.round(maxTokens), percent: Math.min(100, Math.round((usedTokens / maxTokens) * 100)) } : {}) }
+    : undefined;
   const termination = events.findLast(event => event.phase === 'turn_end')?.reason;
   const toolFailures = events.filter(event => event.type === 'tool_result' && event.status === 'error');
   return {
@@ -204,6 +212,7 @@ async function run(options) {
     elapsedMs: Date.now() - started,
     sessionId,
     finalText,
+    usage,
     termination: termination?.kind,
     toolFailures,
     failureCategory: exitCode === 0 ? undefined : /\b403\b/.test(stdout) && /not.allowed|permission/i.test(stdout) ? 'model-denied' : classifyFailure(stdout + stderr)
@@ -250,6 +259,7 @@ async function run(options) {
     ok: r.exitCode === 0 && !r.timedOut && !r.toolFailures.length && r.termination === 'completed',
     text: r.finalText,
     sessionId: r.sessionId,
+    ...(r.usage ? { usage: r.usage } : {}),
     reason: r.timedOut ? 'timeout' : r.failureCategory || r.termination
   }));
 })().catch(e => {

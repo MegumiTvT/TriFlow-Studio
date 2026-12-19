@@ -82,7 +82,12 @@ export function box(dir, c) {
         const name = raw.trim()
         requireSafe(!/(^|[\\/])\.\.([\\/]|$)|^\\\\/.test(name))
         const file = path.resolve(workspace, name)
-        const root = inside(base, file) ? base : workspace
+        const dataRoot = fs.realpathSync(dir)
+        const inBase = inside(base, file)
+        const inData = inside(dataRoot, file) || inside(path.resolve(dir), file)
+        const inManagedWorkspace = inside(path.join(dataRoot, 'workspaces'), file) || inside(path.join(path.resolve(dir), 'workspaces'), file)
+        requireSafe(!inData || inBase || inManagedWorkspace)
+        const root = inBase ? base : workspace
         requireSafe(types.has(path.extname(file).slice(1).toLowerCase()))
         files.push(put(path.basename(file), read(root, file)))
       } catch { /* Untrusted paths are never followed outside the two roots. */ }

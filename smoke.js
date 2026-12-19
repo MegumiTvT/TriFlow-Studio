@@ -34,6 +34,18 @@
  zone.dispatchEvent(new DragEvent('drop',{dataTransfer:dt}))
  await until(()=>$('fileStrip').querySelector('img')?.naturalWidth>0,'drop thumbnail')
  $('fileStrip').querySelector('[data-remove]').click()
+ all('.mode-btn')[1].click()
+ await until(()=>current.mode==='manual','manual')
+ input.value='@所有人 smoke-stop';sendMessage()
+ await until(()=>!$('stopRound').hidden&&state.agents.every(a=>a.status==='working'),'stop shown')
+ $('stopRound').click()
+ await until(()=>$('stopRound').hidden&&current.messages.at(-1).kind==='stopped','stop cleared')
+ input.value='@所有人 smoke-parallel';sendMessage()
+ await until(()=>!state.busy&&['agy','codex','dsh','owner','hub'].every(x=>document.querySelector('.bubble-'+x)),'all bubbles')
+ for(const name of ['dark','light','system']){
+   setThemeMode(name);await until(()=>state.theme===name,'bubble theme')
+   verify(all('.msg-bubble').every(b=>getComputedStyle(b).backdropFilter.includes('blur')&&b.scrollWidth<=b.clientWidth+1),'bubble layout')
+ }
  all('.seg-btn')[0].click();$('newTaskInput').value='验证桌面工作台';addTask()
  await until(()=>all('.task-checkbox').length,'task')
  all('.task-checkbox')[0].click()
@@ -57,12 +69,15 @@
  verify(document.querySelector('.preferences')&&all('.ws-row').length===3,'general & 3 workspaces')
  await until(()=>$('saveLocal')&&!$('saveLocal').disabled,'prefs')
  verify($('newThread')&&$('bindThread')&&$('desktopMode').checked&&$('policy').options.length===3&&$('threshold').value==='85'&&$('tail'),'desktop compact')
+ verify($('sharedHabits').value===''&&$('turnTimeoutSec').value==='1200'&&$('saveDirs'),'team preferences')
+ $('sharedDir').value='sample';fillShared()
+ verify(all('.ws-row input').every(el=>el.value==='sample'),'shared fill')
  await listThreads()
  verify($('threadList').options.length===2,'thread list')
  await manageThread('new')
  await until(()=>current.binding,'thread created')
  closeModal()
  await wait(2100)
- window.testResult='PASS attachments paste drop permission desktop compact glass themes preview channel discuss mention escape task bridges settings Gemini Kato radio general 3/3'
+ window.testResult='PASS bubbles stop parallel habits timeout shared-folder attachments paste drop permission desktop compact glass themes preview channel discuss mention escape task bridges settings Gemini Kato radio general 3/3'
  }catch(e){window.testResult='FAIL '+e.message}
 })()

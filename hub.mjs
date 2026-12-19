@@ -1,3 +1,4 @@
+import {monitor,cancellable} from './parallel.mjs'
 import {box,inside,storageStats,pruneAttachments} from './attachments.mjs'
 import {desktop,connection,shouldCompact} from './codex-app-server.mjs'
 import {resolveCodexRunner} from './adapters.mjs'
@@ -98,8 +99,12 @@ export async function start({
   const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : initial()
   const customProviders = fs.existsSync(secretsFile) ? JSON.parse(fs.readFileSync(secretsFile, 'utf8')) : []
   const prefFile=path.join(dir,'local-prefs.json')
-  const defaultPrefs={desktop:true,policy:'api_key_only',threshold:85,tail:'',retentionDays:14,maxStorageMB:500}
+  const defaultPrefs={sharedHabits:'',turnTimeoutSec:1200,desktop:true,codexFullAccess:false,policy:'api_key_only',threshold:85,tail:'',retentionDays:14,maxStorageMB:500}
   let prefs=fs.existsSync(prefFile)?{...defaultPrefs,...JSON.parse(fs.readFileSync(prefFile,'utf8'))}:defaultPrefs
+  const validTimeout=n=>Number.isInteger(n)&&n>=60&&n<=3600
+  if(!validTimeout(prefs.turnTimeoutSec))prefs.turnTimeoutSec=1200
+  if(typeof prefs.sharedHabits!=='string')prefs.sharedHabits=''
+  prefs.codexFullAccess = Boolean(prefs.codexFullAccess)
   function applyRetention() {
     const maxAgeDays=Number.isFinite(prefs.retentionDays)?prefs.retentionDays:14
     const maxTotalBytes=(Number.isFinite(prefs.maxStorageMB)&&prefs.maxStorageMB>0?prefs.maxStorageMB:500)*1024*1024
@@ -108,20 +113,33 @@ export async function start({
   const agents = structuredClone(members)
   state.sessions ??= {}
   state.workspaces ??= {}
+  state.disabledAgents = Array.isArray(state.disabledAgents) ? [...new Set(state.disabledAgents.filter(id => ids.includes(id)))] : []
+  const isEnabled = id => !state.disabledAgents.includes(id)
   state.agyModel ??= defaultModel
   state.codexGroupId ??= 'codex-default'
   state.codexEffort = codexEfforts.includes(state.codexEffort) ? state.codexEffort : ''
   for (const a of agents) {
+    a.enabled = isEnabled(a.id)
+    if (!a.enabled) Object.assign(a, { status: 'offline', statusText: '已关闭', activity: '已在设置中关闭' })
     a.dir = state.workspaces[a.id] || path.join(dir,'workspaces',a.id)
+    isolated(a,a.dir)
     fs.mkdirSync(a.dir,{recursive:true})
   }
   function isolated(a,candidate) {
-    const p=fs.realpathSync(candidate), data=fs.realpathSync(dir)
-    check(!inside(p,data) && !inside(path.join(data,'attachments'),p))
-    for (const other of agents) if (other!==a) {
-      const root=fs.realpathSync(other.dir)
-      check(!inside(root,p) && !inside(p,root))
+    check(path.isAbsolute(candidate) && !/^\\\\/.test(candidate))
+    const p=path.resolve(candidate), data=fs.realpathSync(dir)
+    const managed=path.join(data,'workspaces',a.id)
+    let parent=p
+    while(!fs.existsSync(parent)){
+      check(path.dirname(parent)!==parent)
+      parent=path.dirname(parent)
     }
+    const resolved=path.resolve(fs.realpathSync(parent),path.relative(parent,p))
+    check(resolved!==path.parse(resolved).root && resolved!==path.dirname(data))
+    if(inside(data,resolved) || inside(path.resolve(dir),p)){
+      check(p===path.resolve(dir,'workspaces',a.id) && resolved===managed)
+    }
+    return p
   }
   for (const c of state.channels) c.permission ??= 'read'
   for (const c of state.channels) c.messages.forEach((m, i) => { m.seq = i + 1 })
@@ -182,11 +200,13 @@ export async function start({
   const failure = code =>
     code === 'CODEX_LOCK' ? '桌面端对话正被占用，请等待前台完成或新建对话'
       : code === 'AGY_LOCATION' ? 'Google 400 · 当前地区不支持此服务（请切换代理至美/日/新等地区）'
+      : code === 'AGY_DENIED' ? '反重力工具调用被拒绝或中断（请确认已切到「协同实干」模式）'
       : code === 'TIMEOUT' ? '调用超时，未收到完整回复'
       : code === 'RATE_LIMIT' ? '模型限流或额度不足'
       : code === 'DSH_AUTH' ? denied
       : '调用未完成，请检查登录、模型配置或网络'
   const controller = new AbortController(), { signal } = controller
+  const jobs=new Set()
   let rpc, desktopClient, busy=0
   function codexServer() {
     if (appServer) return appServer
@@ -196,8 +216,34 @@ export async function start({
     }
     return desktopClient
   }
+  async function releaseCodex(threadId) {
+    const activeCodex = [...jobs].some(job => job.active.has(codexAgent))
+    if (activeCodex) return
+    const client = appServer || desktopClient
+    if (threadId && client?.release) {
+      try { await client.release(threadId) } catch {}
+    }
+    if (!appServer && rpc && !rpc.closed) {
+      rpc.close()
+      rpc = null
+      desktopClient = null
+    }
+  }
+  function contextUsageFor(c, id) {
+    if (!c) return null
+    const group = choice(id)
+    const s = state.sessions[sessionId(c, id, group)]
+    if (!s) return null
+    const hasUsage = s.usage && Number.isFinite(s.usage.usedTokens) && s.usage.usedTokens > 0
+    const hasTurns = id === 'codex' && !group?.baseURL && Number.isFinite(s.turnCount) && s.turnCount > 0
+    if (!hasUsage && !hasTurns) return null
+    return {
+      ...(hasUsage ? s.usage : {}),
+      ...(hasTurns ? { turns: s.turnCount, maxTurns: prefs.threshold } : {})
+    }
+  }
   function options(c,group) {
-    return {cwd:codexAgent.dir,name:c.name,write:c.permission==='write',model:group?.id==='codex-default'?undefined:group?.model,effort:group?.effort}
+    return {cwd:codexAgent.dir,name:c.name,write:c.permission==='write',fullAccess:Boolean(prefs.codexFullAccess),model:group?.id==='codex-default'?undefined:group?.model,effort:group?.effort}
   }
   function sessionId(c,id,group) {
     return JSON.stringify([c.id,id,group?.id,...(id==='codex' && !group?.baseURL && !prefs.desktop ? ['exec'] : [])])
@@ -211,10 +257,13 @@ export async function start({
 
   const snapshot = () => {
     const { sessions, ...publicState } = state
+    const curChannel = state.channels.find(c => c.id === state.currentChannel) || state.channels[0]
     return {
       ...publicState,
+      busy:jobs.size>0,
+      busyChannels:[...new Set([...jobs].map(job=>job.c.id))],
       channels:state.channels.map(({files,...c})=>({...c,binding:binding(c)})),
-      agents,
+      agents:agents.map(a => ({ ...a, enabled: isEnabled(a.id), contextUsage: contextUsageFor(curChannel, a.id) })),
       modelGroups: {
         agy: { activeId: state.agyModel, items: agyModels },
         codex: { activeId: activeCodex()?.id ?? 'codex-default', effort: state.codexEffort || '', items: allCodexPublicItems() },
@@ -288,6 +337,7 @@ export async function start({
   let checking
   function detect() {
     return checking ??= Promise.resolve().then(async () => {
+      if (!isEnabled('dsh')) return
       try {
         const fresh = normalizeDiscovered(await listGroups(signal, dsh.dir))
         if (fresh.length || !customPublicFor('dsh').length) {
@@ -301,13 +351,17 @@ export async function start({
         }
       } catch {}
     }).then(() => Promise.all(agents.map(async a => {
+      if (!isEnabled(a.id)) {
+        Object.assign(a, { enabled: false, status: 'offline', statusText: '已关闭', activity: '已在设置中关闭', retry: false })
+        return
+      }
       if (['working', 'reviewing'].includes(a.status)) return
       if (switching.has(a.id)) return
       const group = choice(a.id)
       const result = (a.id === 'dsh' && !group)
         ? { ...a, status: 'offline', statusText: '未配置', activity: '未检测到 DeepSeek Harness，可在设置中「+ 添加自定义 API」', latency: 0 }
         : await health({ ...a }, signal, group)
-      if (switching.has(a.id) || choice(a.id)?.id !== group?.id) return
+      if (!isEnabled(a.id) || switching.has(a.id) || choice(a.id)?.id !== group?.id) return
       if (a.id === 'agy' && result.models) {
         agyModels = result.models
         if (agyModels.length && !agyModels.some(m => m.id === state.agyModel)) {
@@ -320,6 +374,7 @@ export async function start({
       if (a.id === 'dsh' && result.status === 'idle' && fs.existsSync(failureFile)) {
         Object.assign(result, { status: 'offline', statusText: '受限', activity: denied, retry: true })
       } else result.retry = false
+      result.enabled = true
       if (!signal.aborted && !['working', 'reviewing'].includes(a.status)) status(a, result)
     }))).then(() => emit('state', snapshot())).finally(() => { checking = null })
   }
@@ -351,41 +406,119 @@ export async function start({
   }
 
   let queue = Promise.resolve()
+  function notify(){ emit('state',snapshot()) }
   function schedule(c, round) {
+    const ctrl=new AbortController()
+    const job={c,ctrl,rootSeq:round.rootSeq,signal:AbortSignal.any([signal,ctrl.signal]),active:new Set()}
+    jobs.add(job)
     busy++
     round.write ??= c.permission==='write'
-    queue = queue.then(() => route(c, round)).catch(() => { if (!signal.aborted) emit('error', '接力中断，请检查本地数据目录') }).finally(()=>{busy--})
+    notify()
+    queue=queue.then(async()=>{
+      if(job.signal.aborted)return
+      try { await route(c,round,job) }
+      catch { if(!job.signal.aborted)emit('error','接力中断，请检查本地数据目录') }
+      finally { if(jobs.delete(job)){busy--;notify()} }
+    })
   }
 
-  async function route(c, { pending, mode, question, rootSeq, write }) {
-    let hops = 0
-    while (pending.length && !signal.aborted) {
-      if (hops === 4) {
-        message(c, 'hub', '本轮已达 4 跳，自动接力暂停。', {
-          type: 'approval',
-          title: '是否继续下一轮？',
-          badge: '待拍板',
-          items: pending.map(p => ({ text: agents.find(a => a.id === p.id).name + ' · ' + (c.messages[p.seq - 1]?.text ?? p.input ?? '').slice(-90) })),
-          round: { pending, mode, question, rootSeq, write }
+  function stop(channelId) {
+    check(channelId==null || state.channels.some(c=>c.id===channelId))
+    const affected=new Set()
+    for(const job of jobs){
+      if(channelId && job.c.id!==channelId)continue
+      affected.add(job.c)
+      const post=job.c.messages[job.rootSeq-1]
+      if(post?.sender==='owner')post.shared=false
+      jobs.delete(job)
+      busy--
+      job.ctrl.abort()
+      for(const a of job.active)status(a,{status:'idle',statusText:'待命',activity:'已手动停止',retry:false})
+    }
+    for(const c of state.channels){
+      if(channelId && c.id!==channelId)continue
+      for(const m of c.messages) {
+        if(m.card?.round){
+          delete m.card.round
+          m.card.badge='已终止'
+          affected.add(c)
+        }
+      }
+    }
+    for(const c of affected)message(c,'hub','已手动停止当前执行，排队任务已清空',undefined,{kind:'stopped'})
+  }
+
+  async function route(c,{pending,mode,question,rootSeq,write},round) {
+    let hops=0
+    while(pending.length && !round.signal.aborted){
+      if(hops===4){
+        message(c,'hub','本轮已达 4 跳，自动接力暂停。',{
+          type:'approval',title:'是否继续下一轮？',badge:'待拍板',
+          items:pending.map(p=>({text:agents.find(a=>a.id===p.id).name+' · '+(c.messages[p.seq-1]?.text??p.input??'').slice(-90)})),
+          round:{pending,mode,question,rootSeq,write}
         })
         return
       }
-      const { id, seq, input } = pending.shift()
-      const source = c.messages[seq - 1] ?? { sender: 'owner', text: input || question }
-      const group = choice(id)
-      const scopes = c.messages[rootSeq - 1]?.scopes
-      if (scopes?.[id] && scopes[id] !== group?.id) {
-        message(c, 'hub', '所选模型已改变，请重新点名。', undefined, { kind: 'needsApproval' })
-        continue
+      const batch=pending.splice(0,4-hops).filter(p=>isEnabled(p.id))
+      if(!batch.length)continue
+      const workers=batch.map(p=>agents.find(a=>a.id===p.id)).filter(a=>isEnabled(a.id) && !switching.has(a.id) && (a.status!=='offline'||a.retry))
+      for(const a of workers)isolated(a,a.dir)
+      const audit=write && c.permission==='write' && workers.length>1 ? monitor(workers,[fs.realpathSync(dir)]) : null
+      const mentionTags = { agy: '@反重力', codex: '@Codex', dsh: '@DeepSeek' }
+      const enabledNames = agents.filter(a => isEnabled(a.id)).map(a => `${a.name}（${mentionTags[a.id]}）`)
+      const disabledNames = agents.filter(a => !isEnabled(a.id)).map(a => `${a.name}（${mentionTags[a.id]}）`)
+      const rosterHint = disabledNames.length
+        ? `当前已开启成员仅：${enabledNames.join('、') || '无'}。以下成员已关闭：${disabledNames.join('、')}。严禁 @ 已关闭成员或向其派活，原分配给已关闭成员的任务请由当前已开启成员直接承接。`
+        : ''
+      const results=await Promise.allSettled(batch.map(p=>{
+        const instructions=[
+          rosterHint,
+          prefs.sharedHabits.trim() && '团队共享工作习惯（遵守当前权限）\n'+prefs.sharedHabits,
+          audit?.includes(p.id) && '当前多位成员并行共享同一工作目录，请严格只修改明确指派给你的文件，禁止改动其他成员负责的文件'
+        ].filter(Boolean).map(line=>'\n'+line+'\n').join('')
+        return respond(c,p,round,{rootSeq,write,question,instructions,audit})
+      }))
+      if(round.signal.aborted)return
+      hops+=batch.length
+      if(audit?.conflicts.size)message(c,'hub','以下文件可能被多位成员改动，请核对差异。',{
+        type:'conflict',title:'并行文件冲突提醒',badge:'待核对',
+        items:[...audit.conflicts].slice(0,30).map(text=>({text}))
+      })
+      for(const result of results){
+        if(result.status==='rejected'){emit('error','成员执行中断，请检查本地数据目录');continue}
+        const answer=result.value
+        if(!answer || mode!=='auto_relay')continue
+        for(const id of targets(answer.text,[],true)){
+          if(id!==answer.sender && isEnabled(id) && !pending.some(p=>p.id===id))pending.push({id,seq:answer.seq})
+        }
       }
-      const sessionKey = sessionId(c,id,group)
-      const session = state.sessions[sessionKey]
-      const a = agents.find(a => a.id === id)
-      if (switching.has(id)) { message(c, 'hub', a.name + ' 正在切换模型，请稍后重新点名'); continue }
-      if (a.status === 'offline' && !a.retry) {
-        message(c, 'hub', a.name + ' 未连接 · ' + a.activity); continue
-      }
-      hops++
+    }
+  }
+
+  async function respond(c,{id,seq,input},round,{rootSeq,write,question,instructions,audit}) {
+    const source = c.messages[seq - 1] ?? { sender: 'owner', text: input || question }
+    const group = choice(id)
+    const scopes = c.messages[rootSeq - 1]?.scopes
+    if (scopes?.[id] && scopes[id] !== group?.id) {
+      message(c, 'hub', '所选模型已改变，请重新点名。', undefined, { kind: 'needsApproval' })
+      return
+    }
+    const sessionKey = sessionId(c,id,group)
+    const session = state.sessions[sessionKey]
+    const a = agents.find(a => a.id === id)
+    if (!isEnabled(id)) return
+    if (switching.has(id)) { message(c, 'hub', a.name + ' 正在切换模型，请稍后重新点名'); return }
+    if (a.status === 'offline' && !a.retry) {
+      message(c, 'hub', a.name + ' 未连接 · ' + a.activity); return
+    }
+    const call=new AbortController()
+    const signal=AbortSignal.any([round.signal,call.signal])
+    const timeoutMs=prefs.turnTimeoutSec*1000
+    const timer=setTimeout(()=>call.abort(Object.assign(Error('timeout'),{code:'TIMEOUT'})),timeoutMs)
+    round.active.add(a)
+    const lastSeenSeq=c.messages.find(m=>m.sender==='owner' && m.seq>rootSeq)?.seq-1 || c.messages.length
+    let codexThreadToRelease = null
+    try {
       const previous = { ...a }
       status(a, { status: 'working', statusText: '思考中', activity: '# ' + c.name + ' · ' + source.text.slice(0, 50) })
       let result, files, native
@@ -396,28 +529,35 @@ export async function start({
         const prompt=withHistory(c,session,id,source,rootSeq,group?.id,refs)
         const context=files.context(refs,id==='agy')
         native=id==='codex' && !group?.baseURL && prefs.desktop && (invoke===ask || appServer) ? codexServer() : undefined
-        const opts={...options(c,group),...context,write:write && c.permission==='write',server:native}
+        const opts={...options(c,group),timeoutMs,instructions,...context,write:write && c.permission==='write',server:native}
         try {
-          result=await invoke({...a},prompt+context.note,signal,group,session?.nativeSessionId,opts)
+          result=await cancellable(signal,()=>invoke({...a},prompt+context.note,signal,group,session?.nativeSessionId,opts))
+          signal.throwIfAborted()
         } finally { context.release() }
         if (result?.kind === 'needsApproval') {
           status(a, { ...previous, activity: '等待引擎权限确认' })
           message(c, 'hub', a.name + ' 请求权限，请在引擎中确认。', undefined, { kind: 'needsApproval' })
-          continue
+          return
         }
         if (result?.kind !== 'answer' || !result.text?.trim() || !result.nativeSessionId ||
           (session && result.nativeSessionId !== session.nativeSessionId)) throw Object.assign(Error(), { code: result?.code })
       } catch (err) {
-        if (signal.aborted) return
+        if (round.signal.aborted) return
         if (id === 'dsh' && err.code === 'DSH_AUTH') fs.writeFileSync(failureFile, '403')
-        const activity = failure(err.code)
+        const activity = failure(call.signal.aborted?'TIMEOUT':err.code)
         status(a, { status: 'offline', statusText: '失败', activity, retry: err.code === 'DSH_AUTH' || err.code === 'CODEX_LOCK' })
-        message(c, 'hub', a.name + ' · ' + activity, undefined, { kind: 'error' }); continue
+        message(c, 'hub', a.name + ' · ' + activity, undefined, { kind: 'error' }); return
       }
       if (signal.aborted) return
+      if (choice(id)?.id!==group?.id) {
+        status(a,{status:'idle',statusText:'待命',activity:'模型已切换'})
+        message(c,'hub','所选模型已改变，请重新点名。',undefined,{kind:'needsApproval'})
+        return
+      }
       if (id === 'dsh' && fs.existsSync(failureFile)) fs.unlinkSync(failureFile)
       status(a, { ...previous, status: 'idle', statusText: '待命', retry: false, activity: '已收到真实回复' })
       const text = result.text
+      audit?.finish(id,text)
       const code = text.match(/\x60{3}[^\n]*\n([\s\S]+?)\x60{3}/)
       const steps = text.split('\n').filter(s => /^\s*(?:\d+[.、]|[-*])\s+/.test(s))
       let card
@@ -426,8 +566,11 @@ export async function start({
         artifact(c, name, code[1], id)
         card = { type: 'code', title: name, badge: '共享产物', code: code[1] }
       } else if (steps.length > 1) card = { type: 'steps', title: '步骤', badge: a.short, items: steps.map(text => ({ text })) }
-      const entry=state.sessions[sessionKey]={nativeSessionId:result.nativeSessionId,lastSeenSeq:c.messages.length+1}
-      if (id==='codex') entry.turnCount=(session?.turnCount||0)+1
+      const entry=state.sessions[sessionKey]={nativeSessionId:result.nativeSessionId,lastSeenSeq, ...(result.usage || session?.usage ? { usage: result.usage || session?.usage } : {})}
+      if (id==='codex') {
+        entry.turnCount=(session?.turnCount||0)+1
+        if (native) codexThreadToRelease = entry.nativeSessionId
+      }
       const attachments=write && c.permission==='write' ? files.snapshots(text,a.dir) : []
       if (attachments.length) applyRetention()
       for (const f of attachments) c.artifacts.unshift({name:f.name,owner:id,attachment:f,updatedAt:new Date().toISOString()})
@@ -437,27 +580,46 @@ export async function start({
           let provider=result.provider
           if (!native) {
             native=codexServer()
-            const resumed=await native.resume(options(c,group),entry.nativeSessionId)
+            const resumed=await cancellable(signal,()=>native.resume(options(c,group),entry.nativeSessionId))
             provider=resumed.modelProvider||resumed.thread.modelProvider
+            codexThreadToRelease = entry.nativeSessionId
           }
-          const api=prefs.policy==='api_key_only' && await native.apiMode(provider)
+          const api=prefs.policy==='api_key_only' && await cancellable(signal,()=>native.apiMode(provider))
           if (shouldCompact(prefs,entry.turnCount,api)) {
-            await native.compact(entry.nativeSessionId)
+            await cancellable(signal,()=>native.compact(entry.nativeSessionId,{signal,timeoutMs}))
+            signal.throwIfAborted()
             entry.turnCount=0
+            delete entry.usage
             message(c,'hub','Codex 已自动完成原生上下文压缩')
             if (prefs.tail) emit('local:notice',{channelId:c.id})
           }
-        } catch { message(c,'hub','Codex 原生压缩未确认，保留计数。请检查桌面端占用。') }
+        } catch { if(!round.signal.aborted)message(c,'hub','Codex 原生压缩未确认，保留计数。请检查桌面端占用。') }
       }
-      if (mode === 'auto_relay') {
-        for (const next of targets(text, [], true)) {
-          if (next !== id && !pending.some(p => p.id === next)) pending.push({ id: next, seq: answer.seq })
-        }
-      }
+      return answer
+    } finally {
+      clearTimeout(timer)
+      round.active.delete(a)
+      if (id === 'codex' && codexThreadToRelease) await releaseCodex(codexThreadToRelease)
     }
   }
 
   async function action({ type, data: d = {} }) {
+    if(type==='round:stop')return stop(d.global===true?null:d.channelId)
+    if (type === 'agent:toggle') {
+      check(!busy && !switching.size && ids.includes(d.agentId) && typeof d.enabled === 'boolean')
+      const a = agents.find(x => x.id === d.agentId)
+      if (d.enabled) {
+        state.disabledAgents = state.disabledAgents.filter(x => x !== a.id)
+        Object.assign(a, { enabled: true, status: 'offline', statusText: '检测中', activity: '正在重新连接', retry: false })
+        sync()
+        await detect()
+      } else {
+        if (!state.disabledAgents.includes(a.id)) state.disabledAgents.push(a.id)
+        Object.assign(a, { enabled: false, status: 'offline', statusText: '已关闭', activity: '已在设置中关闭', retry: false })
+        sync()
+      }
+      return
+    }
     if (type === 'customProvider:add') {
       const agentId = d.agentId === 'codex' ? 'codex' : 'dsh'
       const name = value(d.name, 60)
@@ -498,16 +660,22 @@ export async function start({
       await detect()
       return
     }
-    if (type === 'workspace:update') {
-      const a = agents.find(x => x.id === d.agentId)
-      check(a)
-      const nextDir = path.resolve(value(d.dir, 300))
-      check(!busy && path.isAbsolute(d.dir) && nextDir!==path.parse(nextDir).root)
-      fs.mkdirSync(nextDir, { recursive: true })
-      isolated(a,nextDir)
-      if (a.dir!==nextDir) for (const k of Object.keys(state.sessions)) if(JSON.parse(k)[1]===a.id) delete state.sessions[k]
-      state.workspaces[a.id] = nextDir
-      a.dir = nextDir
+    if (type==='workspace:update' || type==='workspace:all') {
+      check(!busy && !switching.size)
+      const changes=(type==='workspace:all'?agents:[agents.find(a=>a.id===d.agentId)]).map(a=>{
+        check(a)
+        const p=isolated(a,value(type==='workspace:all'?d.dirs?.[a.id]:d.dir,500))
+        return {a,p}
+      })
+      for(const {a,p} of changes){
+        fs.mkdirSync(p,{recursive:true})
+        isolated(a,p)
+        check(fs.statSync(p).isDirectory())
+      }
+      for(const {a,p} of changes){
+        if(a.dir!==p)for(const k of Object.keys(state.sessions))if(JSON.parse(k)[1]===a.id)delete state.sessions[k]
+        a.dir=state.workspaces[a.id]=p
+      }
       sync()
       await detect()
       return
@@ -587,7 +755,11 @@ export async function start({
       const maxStorageMB=d.maxStorageMB===undefined?prefs.maxStorageMB:d.maxStorageMB
       check(Number.isSafeInteger(retentionDays) && retentionDays>=0 && retentionDays<=3650)
       check(Number.isSafeInteger(maxStorageMB) && maxStorageMB>=10 && maxStorageMB<=10240)
-      const next={desktop:d.desktop,policy:d.policy,threshold:d.threshold,tail:d.tail,retentionDays,maxStorageMB}
+      const turnTimeoutSec=d.turnTimeoutSec===undefined?prefs.turnTimeoutSec:d.turnTimeoutSec
+      const sharedHabits=d.sharedHabits===undefined?prefs.sharedHabits:d.sharedHabits
+      const codexFullAccess=d.codexFullAccess===undefined?prefs.codexFullAccess:Boolean(d.codexFullAccess)
+      check(validTimeout(turnTimeoutSec) && typeof sharedHabits==='string' && sharedHabits.length<=12000)
+      const next={...prefs,sharedHabits,turnTimeoutSec,codexFullAccess,desktop:d.desktop,policy:d.policy,threshold:d.threshold,tail:d.tail,retentionDays,maxStorageMB}
       fs.writeFileSync(prefFile+'.tmp',JSON.stringify(next),{flush:true})
       fs.renameSync(prefFile+'.tmp',prefFile)
       prefs=next
@@ -623,6 +795,7 @@ export async function start({
       check(!busy && prefs.desktop && !group.baseURL)
       isolated(codexAgent,codexAgent.dir)
       busy++
+      let createdOrBoundId = null
       try {
         const engine=codexServer(), opts=options(c,group), k=sessionId(c,'codex',group)
         if (type==='codex:bind') {
@@ -631,8 +804,12 @@ export async function start({
         }
         const {thread}=type==='codex:new'?await engine.create(opts):await engine.resume(opts,d.id)
         check(thread?.id && (type==='codex:new'||thread.id===d.id))
+        createdOrBoundId = thread.id
         if(state.sessions[k]?.nativeSessionId!==thread.id) state.sessions[k]={nativeSessionId:thread.id,lastSeenSeq:c.messages.length,turnCount:0}
-      } finally { busy-- }
+      } finally {
+        busy--
+        if (createdOrBoundId) await releaseCodex(createdOrBoundId)
+      }
     } else if (type === 'channel:switch') { state.currentChannel = c.id; c.unread = 0 }
     else if (type === 'mode') { check(modes.includes(d.mode)); c.mode = d.mode }
     else if (type === 'message:send') {
@@ -641,7 +818,8 @@ export async function start({
       const attachments=refs.map(id=>box(dir,c).get(id).meta)
       const text=value(d.text || (attachments.length?'请审阅附件':'')), mode = d.mode ?? c.mode
       check(modes.includes(mode))
-      const selected = targets(text, d.targets ?? [])
+      const rawSelected = targets(text, d.targets ?? [])
+      const selected = rawSelected.filter(id => isEnabled(id))
       check(selected.length || mode === 'discuss_only')
       const scopes = Object.fromEntries(ids.map(id => [id, choice(id)?.id]))
       const post = message(c, 'owner', text, undefined, { shared: mode !== 'discuss_only', scopes, attachments })
@@ -777,7 +955,10 @@ if (import.meta.main) {
     dir: path.join(root,'data','smoke'),
     health:async a=>({...a,status:'idle',statusText:'待命',models:a.id==='agy'?
       ['neon','flash','pro','lite'].flatMap(f=>['medium','high'].map(level=>({id:'gemini-4-'+f+'-'+level,model:'gemini-4-'+f+'-'+level,name:'Gemini '+f+' ('+level+')'}))):undefined}),
-    invoke:async()=>({kind:'answer',nativeSessionId:'smoke',text:'TRIFLOW_OK'}),
+    invoke:async(a,p,signal)=>{
+      if(p.includes('smoke-stop'))await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+      return {kind:'answer',nativeSessionId:'smoke',text:'TRIFLOW_OK'}
+    },
     appServer:{list:async()=>[{id:'smoke-existing',name:'示例对话'}],create:async()=>({thread:{id:randomUUID()}}),resume:async(_,id)=>({thread:{id}})}
   } : undefined)
   process.stdout.write(hub.origin + '/#' + hub.key + '\n')

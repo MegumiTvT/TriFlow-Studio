@@ -1309,7 +1309,7 @@
     <div class="titlebar-left">
       <div class="app-logo">TF</div>
       <span class="app-name">TriFlow Studio</span>
-      <span class="glass-badge">Liquid Glass v2.0</span>
+      <span class="glass-badge">Liquid Glass v2.1</span>
     </div>
 
     <div class="titlebar-center" onclick="openModal('快速命令面板', '支持全局搜索历史消息、快速切换工作频道，或直接向三方广播指令（快捷键 Ctrl + K）。')">
@@ -1426,6 +1426,7 @@
             <input type="file" hidden multiple id="filePicker" accept=".png,.jpg,.jpeg,.webp,.gif,.txt,.md,.html,.css,.js,.ts,.mjs,.cjs,.json,.py,.cs,.ps1,.log,.csv,.xml,.yaml,.yml,.pdf">
             <button class="btn-glass" id="attachButton" onclick="document.getElementById('filePicker').click()">📎 附件</button>
             <span class="composer-hint">拖入文件或粘贴截图 · 单个 ≤ 10 MB</span>
+            <button type="button" id="stopRound" hidden onclick="stopRound()">⏹ 停止</button>
             <button class="btn-primary" onclick="sendMessage()">发送 ↵</button>
           </div>
         </div>
@@ -1513,7 +1514,7 @@
       { id: 'ops', name: '系统日志与告警', desc: '三方通道健康监控与自动压缩记录', unread: 0 }
     ],
     agents: [
-      { id: 'agy', short: 'AG', name: '反重力 Antigravity', role: '总控派活 · UI 设计 · 总审查官', status: 'idle', statusText: '待命中', activity: '已重做真正通透折射版 Liquid Glass v2.0', dir: 'data\\workspaces\\agy', protocol: 'agy CLI · stream-json' },
+      { id: 'agy', short: 'AG', name: '反重力 Antigravity', role: '总控派活 · UI 设计 · 总审查官', status: 'idle', statusText: '待命中', activity: '已重做真正通透折射版 Liquid Glass v2.1', dir: 'data\\workspaces\\agy', protocol: 'agy CLI · stream-json' },
       { id: 'codex', short: 'CX', name: 'Codex', role: '主力重工程 · 架构开发', status: 'working', statusText: '编码中', activity: '正在设计本地消息总线与三方适配器…', dir: 'data\\workspaces\\codex', protocol: 'Codex CLI · exec JSONL' },
       { id: 'dsh', short: 'DS', name: 'DeepSeek Harness', role: '轻量小工程 · 辅助开发', status: 'reviewing', statusText: '审查中', activity: '正在检查多智能体接力防死循环策略', dir: 'data\\workspaces\\dsh', protocol: 'DeepSeek Harness / OpenAI API' }
     ],
@@ -1525,9 +1526,9 @@
         },
         {
           sender: 'agy', name: '反重力 Antigravity', tag: 'UI 设计', time: '15:11',
-          text: '你说得太对了，上一版外面糊了一层厚白膜，把液态通透感全挡住了！这版 v2.0 彻底重做：拿掉遮挡底膜，让流动极光在悬浮水晶玻璃岛之间直接透出来，加上 **45° 光学折射描边 + 鼠标跟随水波高光 + 水滴弹性微交互**。',
+          text: '你说得太对了，上一版外面糊了一层厚白膜，把液态通透感全挡住了！这版 v2.1 彻底重做：拿掉遮挡底膜，让流动极光在悬浮水晶玻璃岛之间直接透出来，加上 **45° 光学折射描边 + 鼠标跟随水波高光 + 水滴弹性微交互**。',
           card: {
-            title: '💧 True Liquid Glass v2.0 · 升级清单',
+            title: '💧 True Liquid Glass v2.1 · 升级清单',
             badge: '待你拍板',
             type: 'approval',
             items: [
@@ -1557,14 +1558,14 @@
       ]
     },
     tasks: [
-      { id: 1, title: '验收 True Liquid Glass v2.0 通透折射效果', owner: 'agy', ownerName: '反重力', done: false, progress: 100 },
+      { id: 1, title: '验收 True Liquid Glass v2.1 通透折射效果', owner: 'agy', ownerName: '反重力', done: false, progress: 100 },
       { id: 2, title: '搭建 Windows 桌面壳与本地 WebSocket 总线', owner: 'codex', ownerName: 'Codex', done: false, progress: 35 },
       { id: 3, title: '接入 Antigravity / Codex / DSH 三方桥接', owner: 'codex', ownerName: 'Codex', done: false, progress: 15 },
       { id: 4, title: '制定自动接力防死循环与上下文摘要规则', owner: 'dsh', ownerName: 'DSH', done: false, progress: 50 },
       { id: 5, title: '定义液态玻璃双主题 Token 与前后端事件契约', owner: 'agy', ownerName: '反重力', done: true, progress: 100 }
     ],
     artifacts: [
-      { name: 'ui-prototype.html', sub: '反重力 · 刚刚更新 · True Liquid Glass v2.0', desc: '高通透悬浮水晶岛 + 光学折射描边 + 鼠标跟随水波高光 + 浅/深/系统三态切换。' },
+      { name: 'ui-prototype.html', sub: '反重力 · 刚刚更新 · True Liquid Glass v2.1', desc: '高通透悬浮水晶岛 + 光学折射描边 + 鼠标跟随水波高光 + 浅/深/系统三态切换。' },
       { name: 'UI_DESIGN_SPEC.md', sub: '反重力 · 刚刚更新 · 设计与接口契约', desc: '给 Codex 的液态玻璃设计令牌与本地通信事件规范。' },
       { name: 'hub-architecture.draft.md', sub: 'Codex · 待生成 · 后端架构设计', desc: '待派发给 Codex 后产出的本地桥接服务与 Windows 桌面打包方案。' }
     ]
@@ -1656,7 +1657,7 @@
       html += `
         <div class="msg-row">
           <div class="msg-avatar agent-avatar ${m.sender}">${avatarText}</div>
-          <div class="msg-body">
+          <div class="msg-body msg-bubble bubble-${m.sender}">
             <div class="msg-meta">
               <span class="msg-sender">${m.name}</span>
               <span class="msg-tag ${m.sender}">${m.tag}</span>

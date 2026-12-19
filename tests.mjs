@@ -202,7 +202,7 @@ test('custom OpenAI/Gemini API, Codex relay & effort persist privately and works
  assert.equal(s1.modelGroups.codex.effort,'high')
  assert.ok(!JSON.stringify(s1).includes(secret)&&!JSON.stringify(s1).includes(cdxSecret))
  assert.ok(!fs.readFileSync(path.join(dir,'studio.json'),'utf8').includes(secret))
- const customWs=path.join(dir,'custom-ws-agy')
+ const customWs=dir+'-custom-ws-agy'
  await post('workspace:update',{agentId:'agy',dir:customWs})
  assert.equal((await state()).agents.find(a=>a.id==='agy').dir,customWs)
  await post('customProvider:delete',{id:custom.id})
@@ -431,7 +431,7 @@ test('Harness per-request image stream and agy scoped permissions',async()=>{
  }finally{if(original===undefined)delete process.env.TRIFLOW_IMAGES;else process.env.TRIFLOW_IMAGES=original}
  for(const write of [true,false]){
    const {args}=agyRequest('prompt',defaultModel,'prior',{write,attachmentDir:root})
-   assert.equal(args[args.indexOf('--mode')+1],write?'accept-edits':'plan')
+   assert.equal(args[args.indexOf('--mode')+1],write?'auto':'plan')
    assert.equal(args[args.indexOf('--add-dir')+1],root)
  }
 })
@@ -462,9 +462,12 @@ test('app-server desktop creation, localImage, binding validation and channel is
  const {hub,post,channel,state}=await fixture(t,ask,undefined,engine)
  await post('codex:new')
  assert.equal((await channel()).binding,'created')
- assert.equal(calls[0].p.ephemeral,false)
- assert.equal(calls[0].p.sandbox,'read-only')
- assert.equal(calls[1].p.name,'TriFlow · '+(await channel()).name)
+ const startCall=calls.find(c=>c.method==='thread/start')
+ const nameCall=calls.find(c=>c.method==='thread/name/set')
+ assert.equal(startCall.p.ephemeral,false)
+ assert.equal(startCall.p.sandbox,'read-only')
+ assert.equal(nameCall.p.name,'TriFlow · '+(await channel()).name)
+ assert.ok(calls.some(c=>c.method==='thread/unsubscribe' && c.p.threadId==='created'))
  const image=await (await upload(hub,'icon.png',fs.readFileSync(path.join(import.meta.dirname,'design/app-icon.png')))).json()
  await post('permission',{permission:'write'})
  await post('message:send',{text:'@Codex test',attachmentIds:[image.id]})
@@ -567,3 +570,396 @@ test('attachment auto-retention, size-cap LRU pruning, /api/storage and manual p
  await post('message:send',{mode:'manual',text:'@Codex follow-up after clean'})
  await hub.idle()
 })
+
+
+const answerFor=(a,text='done')=>({kind:'answer',nativeSessionId:a.id,text})
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+test('v2.1 five glass bubble styles, conflict warning, stop and local settings',async t=>{
+ const {hub}=await fixture(t)
+ const html=await (await fetch(hub.origin)).text()
+ const js=await (await fetch(hub.origin+'/client.js')).text()
+ for(const id of ['agy','codex','dsh','owner','hub'])assert.ok(html.includes('.bubble-'+id))
+ assert.match(html,/backdrop-filter:blur\(19px\)/)
+ assert.match(html,/dark.*\.msg-bubble/)
+ assert.match(html,/id="stopRound" hidden/)
+ for(const marker of ['msg-body msg-bubble bubble-','conflict-warning','round:stop','sharedDir','turnTimeoutSec','sharedHabits'])assert.ok(js.includes(marker))
+})
+test('parallel independent calls publish fast responses first and persist every session',async t=>{
+ const times=[],signals=new Set()
+ const {hub,post,channel,dir}=await fixture(t,async(a,p,signal)=>{
+   signals.add(signal)
+   times.push(performance.now())
+   await sleep({agy:450,codex:300,dsh:180}[a.id])
+   return answerFor(a)
+ })
+ await post('message:send',{text:'@所有人',mode:'manual'})
+ await sleep(235)
+ assert.deepEqual((await channel()).messages.map(m=>m.sender),['owner','dsh'])
+ await hub.idle()
+ const duration=performance.now()-times[0]
+ console.log('parallel ms',Math.round(duration),'serial wait baseline',930)
+ assert.ok(duration<780 && times[2]-times[0]<110)
+ assert.equal(signals.size,3)
+ const state=JSON.parse(fs.readFileSync(path.join(dir,'studio.json')))
+ assert.deepEqual(state.channels[0].messages.map(m=>m.sender),['owner','dsh','codex','agy'])
+ assert.equal(Object.keys(state.sessions).length,3)
+})
+test('parallel relay batches deduplicate next targets and respect 4 calls',async t=>{
+ const calls=[]
+ let running=0,peak=0
+ const {hub,post,channel}=await fixture(t,async a=>{
+   calls.push(a.id)
+   peak=Math.max(peak,++running)
+   await sleep(25)
+   running--
+   return answerFor(a,a.id==='agy'?'@Codex @DeepSeek':'@反重力')
+ })
+ await post('message:send',{text:'@反重力 go'})
+ await hub.idle()
+ assert.deepEqual(calls,['agy','codex','dsh','agy'])
+ assert.equal(peak,2)
+ assert.equal((await channel()).messages.at(-1).card.type,'approval')
+ await post('round:stop')
+ assert.ok(!(await channel()).messages.some(m=>m.card?.round))
+})
+test('round:stop interrupts all children, drops queued prompts, ignores late replies, restarts immediately',async t=>{
+ const calls=[],signals=[],late=[]
+ const {post,hub,state,channel}=await fixture(t,(a,p,signal)=>{
+   calls.push(p)
+   signals.push(signal)
+   if(p.includes('fresh'))return answerFor(a)
+   return new Promise(resolve=>late.push(()=>resolve(answerFor(a,'late @DeepSeek'))))
+ })
+ await post('message:send',{text:'@所有人 running'})
+ await post('message:send',{text:'@Codex queued'})
+ assert.ok((await state()).busy)
+ await post('round:stop')
+ const stopped=await state()
+ assert.equal(stopped.busy,false)
+ assert.equal(signals.length,3)
+ assert.ok(signals.every(s=>s.aborted))
+ assert.ok(stopped.agents.every(a=>a.status==='idle'&&a.activity==='已手动停止'))
+ assert.equal((await channel()).messages.at(-1).text,'已手动停止当前执行，排队任务已清空')
+ await post('message:send',{text:'@Codex fresh'})
+ await hub.idle()
+ late.forEach(fn=>fn())
+ await sleep(20)
+ assert.equal(calls.length,4)
+ assert.doesNotMatch(calls[3],/queued|running/)
+ assert.equal((await channel()).messages.at(-1).text,'done')
+})
+test('channel stop preserves other channels, global stop cancels remaining work',async t=>{
+ const started=[]
+ const {post,state,hub}=await fixture(t,(a,p,s)=>{
+   started.push(s)
+   return new Promise(resolve=>s.addEventListener('abort',()=>resolve(answerFor(a))))
+ })
+ await post('channel:create',{name:'second'})
+ const channelId=(await state()).currentChannel
+ await post('message:send',{text:'@Codex first'})
+ await post('message:send',{channelId,text:'@反重力 next'})
+ await post('round:stop')
+ assert.deepEqual((await state()).busyChannels,[channelId])
+ assert.equal(started.length,2)
+ await post('round:stop',{global:true})
+ await hub.idle()
+ assert.ok(started.every(s=>s.aborted))
+ assert.equal((await state()).busy,false)
+})
+test('Codex abort interrupts correct turn and releases pending listener',async()=>{
+ const ctrl=new AbortController(),listeners=new Set(),calls=[]
+ const engine=desktop({listeners,async call(method,p){
+   calls.push({method,p})
+   if(method==='thread/start')return {thread:{id:'tid'}}
+   if(method==='turn/start')return {turn:{id:'turn-id'}}
+   return {}
+ }})
+ const pending=engine.turn({cwd:root,name:'test',signal:ctrl.signal},null,'test',[])
+ await sleep(12)
+ ctrl.abort()
+ await assert.rejects(pending,{name:'AbortError'})
+ assert.deepEqual(calls.at(-1),{method:'turn/interrupt',p:{threadId:'tid',turnId:'turn-id'}})
+ assert.equal(listeners.size,0)
+})
+test('local timeout bounds, persistence and all three instruction paths',async t=>{
+ const opts=[]
+ const invoke=async(a,p,s,g,prev,o)=>{opts.push(o);return answerFor(a)}
+ const {post,hub,state,dir}=await fixture(t,invoke)
+ const defaults=await (await local(hub,'/api/prefs','')).json()
+ assert.equal(defaults.turnTimeoutSec,1200)
+ assert.equal(defaults.sharedHabits,'')
+ await post('message:send',{text:'@Codex'})
+ await hub.idle()
+ assert.equal(opts.pop().timeoutMs,1200000)
+ for(const turnTimeoutSec of [59,3601,70.2,'600',null])await post('prefs',{...defaults,turnTimeoutSec},400)
+ const sharedHabits=crypto.randomUUID()
+ for(const turnTimeoutSec of [60,3600])await post('prefs',{...defaults,sharedHabits,turnTimeoutSec})
+ await post('message:send',{text:'@所有人'})
+ await hub.idle()
+ assert.equal(opts.length,3)
+ assert.ok(opts.every(o=>o.instructions.includes(sharedHabits)&&o.timeoutMs===3600000))
+ assert.ok(!JSON.stringify(await state()).includes(sharedHabits))
+ assert.ok(!fs.readFileSync(path.join(dir,'studio.json'),'utf8').includes(sharedHabits))
+ await hub.close()
+ const reopened=await fixture(t,invoke,dir)
+ const saved=await (await local(reopened.hub,'/api/prefs','')).json()
+ assert.equal(saved.sharedHabits,sharedHabits)
+ assert.equal(saved.turnTimeoutSec,3600)
+})
+test('shared and nested workspaces, realpath data guard, shared write contract and metadata warning',async t=>{
+ const seen=[]
+ const {dir,post,hub,channel,state}=await fixture(t,async(a,p,s,g,prev,o)=>{
+   seen.push(o.instructions)
+   await sleep({agy:25,codex:95,dsh:140}[a.id])
+   if(o.write && a.id!=='dsh')fs.writeFileSync(path.join(a.dir,'common.txt'),a.id)
+   return answerFor(a)
+ })
+ const shared=dir+'-project'
+ const dirs={agy:shared,codex:shared,dsh:shared}
+ await post('workspace:all',{dirs})
+ assert.ok((await state()).agents.every(a=>a.dir===shared))
+ const nested=path.join(shared,'sub')
+ await post('workspace:update',{agentId:'dsh',dir:nested})
+ for(const bad of [dir,path.join(dir,'private'),path.join(dir,'attachments','bad'),path.dirname(dir),'relative'])
+   await post('workspace:update',{agentId:'agy',dir:bad},400)
+ assert.ok(!fs.existsSync(path.join(dir,'private')))
+ await post('message:send',{text:'@所有人'})
+ await hub.idle()
+ assert.ok(seen.every(s=>!s))
+ await post('permission',{permission:'write'})
+ await post('message:send',{text:'@所有人'})
+ await hub.idle()
+ assert.ok(seen.slice(3).every(s=>s.includes('禁止改动其他成员负责的文件')))
+ const warnings=(await channel()).messages.filter(m=>m.card?.type==='conflict')
+ assert.equal(warnings.length,1)
+ assert.equal(warnings[0].card.title,'并行文件冲突提醒')
+ assert.deepEqual(warnings[0].card.items,[{text:'common.txt'}])
+ assert.equal(fs.readFileSync(path.join(shared,'common.txt'),'utf8'),'codex')
+ await hub.close()
+ const reopened=await fixture(t,undefined,dir)
+ assert.deepEqual((await reopened.state()).agents.map(a=>a.dir),[shared,shared,nested])
+})
+
+
+test('real local stdio process receives turn/interrupt and exits',async t=>{
+ const dir=fs.mkdtempSync(path.join(root,'rpc-'))
+ const mock=`
+ const fs=require('node:fs')
+ const lines=require('node:readline').createInterface({input:process.stdin})
+ lines.on('line',line=>{
+   const {id,method}=JSON.parse(line)
+   if(!id)return
+   let result={}
+   if(method==='thread/start')result={thread:{id:'test-thread'}}
+   if(method==='turn/start'){
+     result={turn:{id:'test-turn'}}
+     fs.writeFileSync('running',String(process.pid))
+   }
+   if(method==='turn/interrupt')fs.writeFileSync('stopped','yes')
+   console.log(JSON.stringify({id,result}))
+ })`
+ const rpc=connection({exe:process.execPath,prefix:['-e',mock,'--']},dir)
+ t.after(()=>rpc.close())
+ const ctrl=new AbortController()
+ const pending=desktop(rpc).turn({signal:ctrl.signal,cwd:dir,name:'test'},null,'test',[])
+ const running=path.join(dir,'running')
+ for(let i=0;i<100&&!fs.existsSync(running);i++)await sleep(20)
+ const pid=Number(fs.readFileSync(running))
+ await sleep(60)
+ ctrl.abort()
+ await assert.rejects(pending)
+ for(let i=0;i<100&&!fs.existsSync(path.join(dir,'stopped'));i++)await sleep(20)
+ assert.equal(fs.readFileSync(path.join(dir,'stopped'),'utf8'),'yes')
+ assert.equal(rpc.listeners.size,0)
+ assert.equal(await Promise.race([rpc.exited.then(()=>true),sleep(1500)]),true)
+ assert.throws(()=>process.kill(pid,0),{code:'ESRCH'})
+})
+test('real loopback custom API receives shared system habits and disconnects on stop',async t=>{
+ const http=await import('node:http')
+ const received=Promise.withResolvers(),disconnected=Promise.withResolvers()
+ const server=http.createServer(async(req,res)=>{
+   res.on('close',()=>disconnected.resolve(true))
+   let raw=''
+   for await(const chunk of req)raw+=chunk
+   received.resolve(JSON.parse(raw))
+ })
+ server.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ t.after(()=>{server.closeAllConnections();server.close()})
+ const {hub,post}=await fixture(t,ask)
+ const habits=crypto.randomUUID()
+ await post('prefs',{policy:'off',desktop:true,threshold:85,tail:'',sharedHabits:habits})
+ await post('customProvider:add',{agentId:'dsh',name:'local',baseURL:'http://127.0.0.1:'+server.address().port,model:'local'})
+ await post('message:send',{text:'@DeepSeek hello'})
+ const body=await Promise.race([received.promise,sleep(1500)])
+ assert.ok(body?.messages[0].content.includes(habits))
+ await post('round:stop')
+ await hub.idle()
+ assert.ok(await Promise.race([disconnected.promise,sleep(1000)]))
+})
+
+test('v2.2 agent toggle hides disabled agent, skips probes, @all and auto-relay, persists across restart',async t=>{
+ const probed=[], called=[]
+ const {dir,hub,post,state}=await fixture(t,async a=>{
+   called.push(a.id)
+   return answerFor(a, a.id==='agy' ? '交接给 @DeepSeek 处理' : 'done')
+ },undefined,undefined)
+ // Disable dsh
+ await post('agent:toggle',{agentId:'dsh',enabled:false})
+ let s=await state()
+ assert.equal(s.agents.find(a=>a.id==='dsh').enabled,false)
+ assert.equal(s.agents.find(a=>a.id==='dsh').statusText,'已关闭')
+ // Direct @DeepSeek rejected while disabled
+ await post('message:send',{text:'@DeepSeek hi'},400)
+ // @所有人 only calls agy & codex, and auto-relay mentioning @DeepSeek is ignored
+ await post('message:send',{text:'@所有人 start'})
+ await hub.idle()
+ assert.ok(called.includes('agy') && called.includes('codex'))
+ assert.ok(!called.includes('dsh'))
+ // Persist across restart and skip probe on disabled agent
+ await hub.close()
+ const h2=await start({
+   dir,
+   invoke:async a=>{called.push('r2:'+a.id);return answerFor(a)},
+   health:async a=>{probed.push(a.id);return {...a,status:'idle',statusText:'待命',activity:'ok',latency:1}}
+ })
+ t.after(()=>h2.close())
+ const r=await fetch(h2.origin+'/api/state',{headers:{'X-Triflow':h2.key}})
+ s=await r.json()
+ assert.equal(s.agents.find(a=>a.id==='dsh').enabled,false)
+ assert.ok(!probed.includes('dsh'))
+ // Re-enable dsh
+ const reEnable=await fetch(h2.origin+'/api/event',{method:'POST',headers:{Origin:h2.origin,'X-Triflow':h2.key,'Content-Type':'application/json'},body:JSON.stringify({type:'agent:toggle',data:{agentId:'dsh',enabled:true}})})
+ assert.equal(reEnable.status,200)
+ assert.ok(probed.includes('dsh'))
+})
+
+test('v2.2 real context usage propagates for all agents and resets after Codex compaction',async t=>{
+ const {hub,post,state}=await fixture(t,async a=>{
+   if(a.id==='codex')return {...answerFor(a),usage:{usedTokens:180000,maxTokens:451250,percent:40}}
+   if(a.id==='agy')return {...answerFor(a),usage:{usedTokens:42500}}
+   return {...answerFor(a),usage:{usedTokens:12000,maxTokens:128000,percent:9}}
+ })
+ await post('message:send',{text:'@所有人 check usage'})
+ await hub.idle()
+ const s=await state()
+ const agyU=s.agents.find(a=>a.id==='agy').contextUsage
+ const codexU=s.agents.find(a=>a.id==='codex').contextUsage
+ const dshU=s.agents.find(a=>a.id==='dsh').contextUsage
+ assert.equal(agyU.usedTokens,42500)
+ assert.equal(agyU.maxTokens,undefined)
+ assert.equal(codexU.usedTokens,180000)
+ assert.equal(codexU.maxTokens,451250)
+ assert.equal(codexU.percent,40)
+ assert.equal(codexU.turns,1)
+ assert.equal(dshU.usedTokens,12000)
+ assert.equal(dshU.percent,9)
+})
+
+test('v2.2 codex desktop create matches projectId for workspace root and unsubscribes after turn',async t=>{
+ const calls=[], listeners=new Set()
+ const projRoot=path.join(root,'proj-root-'+crypto.randomUUID().slice(0,6))
+ const subDir=path.join(projRoot,'test')
+ fs.mkdirSync(subDir,{recursive:true})
+ t.after(()=>fs.rmSync(projRoot,{recursive:true,force:true}))
+ const rpc={listeners,async call(method,p){
+   calls.push({method,p})
+   if(method==='project/list')return {data:[{id:'proj-work-folder',name:'工作文件夹',roots:[{path:projRoot}]}]}
+   if(method==='thread/start')return {thread:{id:'t-proj',modelProvider:'openai'},modelProvider:'openai'}
+   if(method==='thread/resume')return {thread:{id:p.threadId,status:{type:'idle'},modelProvider:'openai'},modelProvider:'openai'}
+   if(method==='turn/start'){
+     const turn={id:'turn-1',status:'completed'}
+     for(const fn of listeners){
+       fn('turn/started',{threadId:p.threadId,turn})
+       fn('thread/tokenUsage/updated',{threadId:p.threadId,tokenUsage:{last:{totalTokens:90000},modelContextWindow:450000}})
+       fn('item/completed',{threadId:p.threadId,turnId:turn.id,item:{type:'agentMessage',text:'done'}})
+       fn('turn/completed',{threadId:p.threadId,turn})
+     }
+     return {turn}
+   }
+   return {}
+ }}
+ const {hub,post,state}=await fixture(t,ask,undefined,desktop(rpc))
+ await post('workspace:update',{agentId:'codex',dir:subDir})
+ await post('message:send',{text:'@Codex hi'})
+ await hub.idle()
+ const startCall=calls.find(c=>c.method==='thread/start')
+ assert.equal(startCall.p.projectId,'proj-work-folder')
+ assert.equal(startCall.p.cwd,subDir)
+ assert.ok(calls.some(c=>c.method==='thread/unsubscribe' && c.p.threadId==='t-proj'))
+ const cu=(await state()).agents.find(a=>a.id==='codex').contextUsage
+ assert.equal(cu.usedTokens,90000)
+ assert.equal(cu.maxTokens,450000)
+ assert.equal(cu.percent,20)
+})
+
+test('v2.2 outer test root allowed while app dir and data dir stay protected from snapshots',async t=>{
+ const outer=fs.mkdtempSync(path.join(root,'outer-test-'))
+ const appDir=path.join(outer,'triflow-studio')
+ const dataDir=path.join(appDir,'data')
+ fs.mkdirSync(dataDir,{recursive:true})
+ fs.writeFileSync(path.join(dataDir,'secret-note.txt'),'top-secret')
+ t.after(()=>fs.rmSync(outer,{recursive:true,force:true}))
+ const {hub,post,state,channel}=await fixture(t,async a=>{
+   const projFile=path.join(a.dir,'demo-app','hello.txt')
+   fs.mkdirSync(path.dirname(projFile),{recursive:true})
+   fs.writeFileSync(projFile,'ok')
+   return answerFor(a,`[[FILE: ${projFile}]]\n[[FILE: ${path.join(dataDir,'secret-note.txt')}]]`)
+ },dataDir)
+ // Outer parent (like .../test) is allowed; appDir and dataDir are blocked
+ await post('workspace:all',{dirs:{agy:outer,codex:outer,dsh:outer}})
+ assert.ok((await state()).agents.every(a=>a.dir===outer))
+ await post('workspace:update',{agentId:'codex',dir:appDir},400)
+ await post('workspace:update',{agentId:'codex',dir:dataDir},400)
+ await post('permission',{permission:'write'})
+ await post('message:send',{text:'@Codex write'})
+ await hub.idle()
+ const files=(await channel()).messages.find(m=>m.sender==='codex').attachments
+ assert.deepEqual(files.map(f=>f.name),['hello.txt'])
+})
+
+test('v2.2 disabled roster hint prevents mentioning disabled agents and codexFullAccess applies only in write mode',async t=>{
+ const seenInstructions=[]
+ const {hub,post}=await fixture(t,async(a,p,s,g,prev,o)=>{
+   seenInstructions.push({id:a.id,instructions:o.instructions||''})
+   return answerFor(a,'ok')
+ })
+ await post('agent:toggle',{agentId:'dsh',enabled:false})
+ await post('message:send',{text:'@所有人 sync'})
+ await hub.idle()
+ assert.equal(seenInstructions.length,2)
+ assert.ok(seenInstructions.every(x=>x.instructions.includes('严禁 @ 已关闭成员') && x.instructions.includes('@DeepSeek')))
+
+ const calls=[], listeners=new Set()
+ const rpc={listeners,async call(method,p){
+   calls.push({method,p})
+   if(method==='project/list')return {data:[]}
+   if(method==='thread/start')return {thread:{id:'t-fa',modelProvider:'openai'},modelProvider:'openai'}
+   if(method==='thread/resume')return {thread:{id:p.threadId,status:{type:'idle'},modelProvider:'openai'},modelProvider:'openai'}
+   if(method==='turn/start'){
+     const turn={id:'turn-fa',status:'completed'}
+     for(const fn of listeners){
+       fn('turn/started',{threadId:p.threadId,turn})
+       fn('item/completed',{threadId:p.threadId,turnId:turn.id,item:{type:'agentMessage',text:'done'}})
+       fn('turn/completed',{threadId:p.threadId,turn})
+     }
+     return {turn}
+   }
+   return {}
+ }}
+ const f2=await fixture(t,ask,undefined,desktop(rpc))
+ await f2.post('prefs',{policy:'off',desktop:true,codexFullAccess:true,threshold:85,tail:''})
+ // Read mode still strictly uses readOnly even when codexFullAccess is enabled
+ await f2.post('message:send',{text:'@Codex read only'})
+ await f2.hub.idle()
+ const readTurn=calls.find(c=>c.method==='turn/start')
+ assert.equal(readTurn.p.sandboxPolicy.type,'readOnly')
+ // Write mode uses dangerFullAccess when codexFullAccess is enabled
+ calls.length=0
+ await f2.post('permission',{permission:'write'})
+ await f2.post('message:send',{text:'@Codex write now'})
+ await f2.hub.idle()
+ const writeTurn=calls.find(c=>c.method==='turn/start')
+ assert.equal(writeTurn.p.sandboxPolicy.type,'dangerFullAccess')
+})
+

@@ -35,7 +35,11 @@ function connect(){
    if(type==='error')return showToast(data)
    if(type==='agent:status'){
      const targetAgent=state?.agents?.find(a=>a.id===data.id)
-     if(targetAgent)Object.assign(targetAgent,data)
+     if(targetAgent){
+       const prevUsage=targetAgent.contextUsage
+       Object.assign(targetAgent,data)
+       if(data.contextUsage===undefined&&prevUsage!==undefined)targetAgent.contextUsage=prevUsage
+     }
      if(['agy','codex','dsh'].includes(data.id)&&$('groupList')&&$('modalBackdrop').classList.contains('open'))settings()
      renderAgents()
      if(tab==='bridges')renderRightPanel()
@@ -52,6 +56,8 @@ function connect(){
      selectTarget(document.querySelector('.chip.all'),false)
    }
    current=state.channels.find(c=>c.id===state.currentChannel)
+   $('stopRound').hidden=!state.busy
+   $('stopRound').title=state.busyChannels.includes(current.id)?'停止本频道并清空排队任务':'停止其他频道中的全部任务'
    $('permission').value=current.permission
    renderPending()
    applyTheme(state.theme,true)
@@ -73,14 +79,53 @@ function renderChannels(){
  ${c.unread?`<span class="unread-badge">${c.unread}</span>`:''}</div>`).join('')
 }
 const pill=a=>`<span class="status-pill ${a.status}"><span class="status-dot ${a.status}"></span>${esc(a.statusText)}</span>`
+const visibleAgents=()=>state.agents.filter(a=>a.enabled!==false)
+function fmtTokens(n){
+ if(!Number.isFinite(n)||n<=0)return '0'
+ if(n>=100000)return Math.round(n/1000)+'k'
+ if(n>=1000)return (n/1000).toFixed(1).replace(/\.0$/,'')+'k'
+ return String(Math.round(n))
+}
+function usageBar(u){
+ if(!u)return ''
+ const parts=[]
+ if(u.usedTokens&&u.maxTokens)parts.push(`上下文 ${fmtTokens(u.usedTokens)} / ${fmtTokens(u.maxTokens)} (${u.percent}%)`)
+ else if(u.usedTokens)parts.push(`上下文 ${fmtTokens(u.usedTokens)} tokens`)
+ if(u.turns)parts.push(`${u.turns}/${u.maxTurns||85} 轮`)
+ if(!parts.length)return ''
+ const pct=Number.isFinite(u.percent)?u.percent:(u.turns&&u.maxTurns?Math.min(100,Math.round(u.turns/u.maxTurns*100)):null)
+ const tone=pct>=90?'danger':pct>=75?'warn':''
+ return `<div class="agent-context"><div class="agent-context-label">${esc(parts.join(' · '))}</div>${pct!==null?`<div class="ctx-track"><div class="ctx-fill ${tone}" style="width:${pct}%"></div></div>`:''}</div>`
+}
+function syncVisibleControls(){
+ const enabledIds=new Set(visibleAgents().map(a=>a.id))
+ for(const chip of all('.composer-chips .chip')){
+   const t=chip.dataset.target
+   if(!t||t==='all')continue
+   chip.hidden=!enabledIds.has(t)
+ }
+ const mentionMap={agy:'@反重力',codex:'@Codex',dsh:'@DeepSeek'}
+ for(const opt of all('#mentionPopover .mention-option')){
+   const txt=opt.textContent||''
+   const matched=Object.entries(mentionMap).find(([,label])=>txt.includes(label))
+   if(matched)opt.hidden=!enabledIds.has(matched[0])
+ }
+ if(target!=='all'&&!enabledIds.has(target)){
+   const allBtn=document.querySelector('.chip.all')
+   if(allBtn)selectTarget(allBtn,false)
+ }
+}
 function renderAgents(){
- const n=state.agents.filter(a=>a.status!=='offline').length
- document.querySelector('.tray-pill span:last-child').textContent=`${n}/${state.agents.length} 在线`
+ const vis=visibleAgents()
+ const n=vis.filter(a=>a.status!=='offline').length
+ document.querySelector('.tray-pill span:last-child').textContent=vis.length?`${n}/${vis.length} 在线`:'全部已关闭'
  document.querySelector('.dot-live').classList.toggle('offline',!n)
- $('agentList').innerHTML=state.agents.map(a=>`<div class="glass-card agent-card" onclick="inspectAgent('${a.id}')">
+ $('agentList').innerHTML=vis.length?vis.map(a=>`<div class="glass-card agent-card" onclick="inspectAgent('${a.id}')">
  <div class="agent-card-top"><div class="agent-id"><div class="agent-avatar ${a.id}">${a.short}</div>
  <div><div class="agent-title">${a.name}</div><div class="agent-role">${a.role}</div></div></div>${pill(a)}</div>
- <div class="agent-activity">${esc(a.activity)}</div></div>`).join('')
+ <div class="agent-activity">${esc(a.activity)}</div>${usageBar(a.contextUsage)}</div>`).join('')
+ :`<div class="glass-card agent-card empty-agents" onclick="settings()"><div class="agent-title">当前已关闭全部成员</div><div class="agent-activity">点此打开设置，重新开启需要使用的模型</div></div>`
+ syncVisibleControls()
 }
 function rich(m){
  const c=m.card
@@ -90,6 +135,7 @@ function rich(m){
  <div class="bridge-path" id="receipt-${m.id}">${esc(c.conversationId)}</div>
  <div class="approval-actions"><button class="btn-primary" onclick="host('agy')">唤起反重力</button>
  <button class="btn-outline" onclick="copyReceipt('${m.id}')">复制会话编号</button></div></div></div>`
+ if(c.type==='conflict')return `<aside class="conflict-warning" role="alert"><strong>⚠ ${esc(c.title)}</strong><ul>${c.items.map(it=>'<li>'+esc(it.text)+'</li>').join('')}</ul></aside>`
  const body=c.type==='code'?`<div class="code-snippet">${esc(c.code)}</div>`:
  `<div class="step-list">${c.items.map(it=>`<div class="step-item"><span class="step-check">✓</span>${esc(it.text)}</div>`).join('')}</div>`
  return `<div class="glass-card rich-card"><div class="rich-card-header"><span>${esc(c.title)}</span><span class="msg-tag agy">${esc(c.badge)}</span></div>
@@ -105,10 +151,10 @@ function renderMessages(){
  const stream=$('messageStream')
  stream.innerHTML=`<div class="day-divider">协同模式 · ${mode}</div>`+current.messages.map(m=>{
    const a=state.agents.find(a=>a.id===m.sender)
-   const sender=a?.id||'owner'
+   const sender=a?.id||(m.sender==='hub'?'hub':'owner')
    const body=esc(m.text).replace(/@(反重力|Codex|DeepSeek Harness|DeepSeek|所有人)/gi,(s,n)=>`<span class="mention ${({'反重力':'agy',codex:'codex','deepseek harness':'dsh',deepseek:'dsh'})[n.toLowerCase()]||'all'}">${s}</span>`)
    return `<div class="msg-row" id="m${m.id}"><div class="msg-avatar agent-avatar ${sender}">${a?.short||(m.sender==='hub'?'TF':'你')}</div>
-   <div class="msg-body"><div class="msg-meta"><span class="msg-sender">${esc(m.name)}</span><span class="msg-tag ${sender}">${esc(m.tag)}</span>
+   <div class="msg-body msg-bubble bubble-${sender}"><div class="msg-meta"><span class="msg-sender">${esc(m.name)}</span><span class="msg-tag ${sender}">${esc(m.tag)}</span>
    <span class="msg-time">${esc(m.time)}</span></div><div class="msg-text">${body}</div>${rich(m)}${fileRow(m.attachments)}</div></div>`
  }).join('')
  hydrate(stream)
@@ -124,7 +170,9 @@ function bridge(a){
 function renderRightPanel(){
  const box=$('rightContent')
  if(tab==='bridges'){
-   box.innerHTML=`<div class="task-group-title">本地入口延迟<button class="btn-glass" onclick="retest()">重新检测</button></div>`+state.agents.map(bridge).join('')+'<small>支持反重力、Codex、DeepSeek 三方并行。未安装 CLI 也可在设置中添加自定义 API / 中转站。</small>'
+   const vis=visibleAgents()
+   const hiddenCount=state.agents.length-vis.length
+   box.innerHTML=`<div class="task-group-title">本地入口延迟<button class="btn-glass" onclick="retest()">重新检测</button></div>`+(vis.length?vis.map(bridge).join(''):'<div class="glass-card bridge-card">当前所有成员均已关闭，请在左下角「设置」中重新开启。</div>')+(hiddenCount?`<small>已隐藏 ${hiddenCount} 个关闭的成员，可在左下角「设置」中重新打开。</small>`:'<small>支持反重力、Codex、DeepSeek 三方并行。未安装 CLI 也可在设置中添加自定义 API / 中转站。</small>')
  }else if(tab==='artifacts'){
    box.innerHTML=`<div class="task-group-title">共享产物 · ${current.artifacts.length}<button class="btn-glass" onclick="addArtifact()">添加文本</button></div>`+current.artifacts.map((a,i)=>`<div class="glass-card artifact-card" onclick="preview(${i})"><div class="artifact-info"><div class="artifact-name">${esc(a.name)}</div><div class="artifact-sub">${a.owner} · ${new Date(a.updatedAt).toLocaleString()}</div></div><span>预览 ›</span></div>`).join('')
  }else{
@@ -190,6 +238,10 @@ function selectTarget(btn,insert=true){
  input.focus()
 }
 function insertMention(text){input.value=input.value.replace(/@$/,'')+text;$('mentionPopover').classList.remove('open');input.focus()}
+function stopRound(){
+ if(state.busyChannels.includes(current.id))send('round:stop')
+ else if(confirm('停止其他频道的全部任务并清空队列？'))send('round:stop',{global:true})
+}
 function sendMessage(){
  if(!current)return showToast('正在连接 Hub')
  const text=input.value.trim()
@@ -237,7 +289,7 @@ function fillPreset(url,model,name){
 const EFFORT_META={minimal:{label:'极低',order:0},low:{label:'低',order:1},medium:{label:'中',order:2},high:{label:'高',order:3},xhigh:{label:'极高',order:4},extra:{label:'极高',order:4},max:{label:'最大',order:5}}
 const CODEX_EFFORTS=[{id:'',label:'默认'},{id:'low',label:'低'},{id:'medium',label:'中'},{id:'high',label:'高'},{id:'xhigh',label:'极高'}]
 function settingsSig(){
- return [state.modelGroups.agy.activeId,state.modelGroups.agy.items.length,state.modelGroups.codex.activeId,state.modelGroups.codex.effort||'',state.modelGroups.codex.items.length,state.modelGroups.dsh.activeId,state.modelGroups.dsh.items.map(i=>i.id+':'+i.model).join(',')].join('|')
+ return [state.agents.map(a=>a.enabled!==false?1:0).join(''),state.modelGroups.agy.activeId,state.modelGroups.agy.items.length,state.modelGroups.codex.activeId,state.modelGroups.codex.effort||'',state.modelGroups.codex.items.length,state.modelGroups.dsh.activeId,state.modelGroups.dsh.items.map(i=>i.id+':'+i.model).join(',')].join('|')
 }
 function parseEffortVariant(item){
  const nm=String(item.name||'').match(/^(.*?)\s*\((Minimal|Low|Medium|High|XHigh|Extra|Max)\)\s*$/i)
@@ -310,10 +362,25 @@ function deleteCustomProvider(e,id){
  e.stopPropagation()
  if(send('customProvider:delete',{id})){showToast('已删除自定义配置');setTimeout(()=>settings(),250)}
 }
-function saveWorkspace(agentId){
- const el=document.getElementById('ws-'+agentId)
- const dir=el?.value.trim()
- if(dir&&send('workspace:update',{agentId,dir}))showToast('工作目录已更新并重测')
+async function toggleAgent(agentId,enabled,el){
+ try{
+   await api('/api/event',JSON.stringify({type:'agent:toggle',data:{agentId,enabled}}))
+   showToast(enabled?'已重新开启该成员':'已关闭该成员（界面已隐藏，随时可在设置中重开）')
+ }catch{
+   if(el)el.checked=!enabled
+   showToast('当前有任务正在运行，请先点停止后再开关成员')
+ }
+}
+function fillShared(){
+ const dir=$('sharedDir').value.trim()
+ if(!dir)return showToast('请填写项目目录')
+ for(const a of state.agents)$('ws-'+a.id).value=dir
+}
+async function saveWorkspace(agentId){
+ const dirs=Object.fromEntries(state.agents.map(a=>[a.id,$('ws-'+a.id).value.trim()]))
+ const event=agentId?{type:'workspace:update',data:{agentId,dir:dirs[agentId]}}:{type:'workspace:all',data:{dirs}}
+ try{await api('/api/event',JSON.stringify(event));showToast('工作目录已保存并重测')}
+ catch{showToast('请等待任务完成，并检查是否使用了有效的外部项目目录')}
 }
 function settings(page='groups',focus){
  const tabs=`<div class="segmented settings-tabs">
@@ -327,6 +394,7 @@ function settings(page='groups',focus){
    <div class="local-controls"><label><input id="desktopMode" type="checkbox"> 桌面端可见模式</label>
    <button class="btn-outline" id="newThread" onclick="manageThread('new')">新建对话</button>
    <button class="btn-outline" onclick="listThreads()">加载近期对话</button></div>
+   <div class="local-controls"><label title="仅在「协同实干」写模式生效，解决 Windows 下 Codex 沙盒初始化失败（setup refresh had errors）"><input id="codexFullAccess" type="checkbox"> Windows 实干免沙盒兼容（仅写模式生效）</label></div>
    <div class="local-controls"><select id="threadList" class="add-task-input" aria-label="近期对话"><option value="">${current.binding?'已绑定 · '+esc(current.binding.slice(0,8)):'未绑定'}</option></select>
    <button class="btn-outline" id="bindThread" onclick="manageThread('bind')">绑定当前频道</button></div>
    <strong>Codex 自动压缩（仅存本机）</strong>
@@ -334,6 +402,10 @@ function settings(page='groups',focus){
    <option value="api_key_only">仅 API Key / 中转站自动开启（推荐）</option><option value="always">始终开启</option><option value="off">关闭</option></select>
    <label>轮数 <input class="add-task-input" id="threshold" type="number" min="1" value="85"></label></div>
    <textarea class="add-task-input" id="tail" maxlength="4000" placeholder="本机附加尾注（可选，仅在本机显示）"></textarea>
+   <div class="local-controls"><label>单次调用超时（秒）<input class="add-task-input" id="turnTimeoutSec" type="number" min="60" max="3600" value="1200"></label><small>60–3600 秒</small></div>
+   <strong>团队共享工作习惯</strong>
+   <p>保存在本机，执行任务时会发送给所选模型。请勿填写密钥。</p>
+   <textarea class="add-task-input" rows="4" id="sharedHabits" maxlength="12000" placeholder="输入团队约定，留空则不附加"></textarea>
    <div class="local-controls"><button class="btn-outline" id="saveLocal" disabled onclick="saveLocal()">保存本机设置</button></div>
    <strong>附件存储与自动清理（仅本机）</strong>
    <p id="storageSummary">正在统计本地附件占用…</p>
@@ -341,11 +413,14 @@ function settings(page='groups',focus){
    <label>总量上限（MB）<input class="add-task-input" id="maxStorageMB" type="number" min="10" max="10240" value="500"></label></div>
    <div class="local-controls"><button class="btn-outline" type="button" onclick="pruneFiles('expired',7)">清理 7 天前附件</button>
    <button class="btn-outline" type="button" onclick="pruneFiles('all')">一键清空全部附件</button></div>
-   <strong>成员工作目录（可选修改）</strong>
+   <strong>工作目录设置</strong>
+   <p>共享项目时请为每位成员指定负责的文件。冲突提醒仅供核对。</p>
+   <div class="ws-edit"><input class="add-task-input" id="sharedDir" placeholder="外部项目目录" value="${state.agents.every(a=>a.dir===state.agents[0].dir)?esc(state.agents[0].dir):''}">
+   <button class="btn-outline" type="button" onclick="fillShared()">三方共享同一项目目录</button></div>
    <div class="ws-list">${state.agents.map(a=>`<div class="ws-row">
      <span class="ws-label">${esc(a.name)}</span>
      <div class="ws-edit"><input class="add-task-input" id="ws-${a.id}" value="${esc(a.dir)}">
-     <button class="btn-outline" type="button" onclick="saveWorkspace('${a.id}')">保存</button></div></div>`).join('')}</div></div>`)
+     <button class="btn-outline" type="button" onclick="saveWorkspace('${a.id}')">保存</button></div></div>`).join('')}</div><button class="btn-outline" id="saveDirs" onclick="saveWorkspace()">保存全部目录</button></div>`)
    loadLocal()
    return
  }
@@ -358,8 +433,14 @@ function settings(page='groups',focus){
    const {items,activeId,effort=''}=state.modelGroups[id]
    const m=meta[id]
    const ag=state.agents.find(a=>a.id===id)
-   const probing=ag.status==='working'&&ag.statusText==='检测中'
-   const busy=['working','reviewing'].includes(ag.status)&&!probing
+   const enabled=ag.enabled!==false
+   const probing=enabled&&ag.status==='working'&&ag.statusText==='检测中'
+   const busy=enabled&&['working','reviewing'].includes(ag.status)&&!probing
+   const toggleHtml=`<label class="agent-switch" title="${enabled?'关闭后将在界面中完全隐藏':'重新开启该成员'}"><input type="checkbox" ${enabled?'checked':''} ${state.busy?'disabled':''} onchange="toggleAgent('${id}',this.checked,this)"><span class="switch-track"></span><span class="switch-text">${enabled?'已开启':'已关闭'}</span></label>`
+   if(!enabled){
+     return `<section data-section="${id}" class="engine-disabled"><div class="group-caption"><span class="agent-avatar ${id}">${m.badge}</span><span class="group-title-text">${m.title}</span>${toggleHtml}</div>
+     <div class="disabled-note">已关闭：左侧栏、@ 点名与自动接力中均已隐藏，打开右侧开关后恢复显示。</div></section>`
+   }
    const grouped=id==='agy'?groupModelItems(items):items.map(item=>({kind:'single',item}))
    const cardsHtml=grouped.map(entry=>{
      if(entry.kind==='family'){
@@ -384,7 +465,7 @@ function settings(page='groups',focus){
      <span class="effort-label">CLI 思考强度</span>
      <div class="effort-pills">${CODEX_EFFORTS.map(e=>`<button type="button" class="effort-pill ${effort===e.id?'active':''}" data-codex-effort="${e.id}" ${busy?'disabled':''}>${e.label}</button>`).join('')}</div>
    </div>`:''
-   return `<section data-section="${id}"><div class="group-caption"><span class="agent-avatar ${id}">${m.badge}</span>${m.title}</div>
+   return `<section data-section="${id}"><div class="group-caption"><span class="agent-avatar ${id}">${m.badge}</span><span class="group-title-text">${m.title}</span>${toggleHtml}</div>
    <div class="engine-list" role="radiogroup" aria-label="${id}">${cardsHtml}</div>
    ${codexEffortBar}
    <div class="engine-actions"><button class="btn-primary save-engine" ${busy||!items.some(g=>g.id===activeId)?'disabled':''}>${busy?'引擎忙碌中…':probing?'重新测试':'保存并重测'}</button>${probing?`<button class="btn-outline" type="button" onclick="send('modelGroup:cancel',{agentId:'${id}'})">取消重测</button>`:''}${m.addBtn}</div></section>`
@@ -396,6 +477,7 @@ function settings(page='groups',focus){
  for(const panel of all('[data-section]')){
    const id=panel.dataset.section
    const save=panel.querySelector('.save-engine')
+   if(!save)continue
    const cards=[...panel.querySelectorAll('.group-option')]
    let picked=state.modelGroups[id].activeId
    let pickedEffort=id==='codex'?(state.modelGroups.codex.effort||''):undefined
@@ -490,9 +572,12 @@ async function loadLocal(){
    const p=await (await api('/api/prefs')).json()
    if(field!==$('tail'))return
    $('desktopMode').checked=p.desktop
+   if($('codexFullAccess'))$('codexFullAccess').checked=Boolean(p.codexFullAccess)
    $('threshold').value=p.threshold
    $('policy').value=p.policy
    field.value=p.tail
+   $('turnTimeoutSec').value=p.turnTimeoutSec
+   $('sharedHabits').value=p.sharedHabits
    if($('retentionDays'))$('retentionDays').value=p.retentionDays??14
    if($('maxStorageMB'))$('maxStorageMB').value=p.maxStorageMB??500
    $('saveLocal').disabled=false
@@ -500,11 +585,15 @@ async function loadLocal(){
  }catch(e){showToast(e.message)}
 }
 async function saveLocal(){
+ if(!$('turnTimeoutSec').value||!$('turnTimeoutSec').reportValidity())return
  const data={
    desktop:$('desktopMode').checked,
+   codexFullAccess:Boolean($('codexFullAccess')?.checked),
    threshold:Number($('threshold').value),
    policy:$('policy').value,
    tail:$('tail').value,
+   turnTimeoutSec:Number($('turnTimeoutSec').value),
+   sharedHabits:$('sharedHabits').value,
    retentionDays:Number($('retentionDays')?.value??14),
    maxStorageMB:Number($('maxStorageMB')?.value??500)
  }
