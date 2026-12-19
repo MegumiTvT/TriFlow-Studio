@@ -174,10 +174,13 @@ async function run(options) {
   child.stdin.on('error', () => {});
   child.stdin.end(options.task);
   const timer = setTimeout(() => { timedOut = true; child.kill(); }, options.timeoutMs || 180000);
+  const stopChild = () => { try { child.kill(); } catch {} };
+  process.once('SIGTERM', stopChild);
+  process.once('SIGINT', stopChild);
   const exitCode = await new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', resolve);
-  }).finally(() => clearTimeout(timer));
+  }).finally(() => { clearTimeout(timer); process.off('SIGTERM', stopChild); process.off('SIGINT', stopChild); });
   const events = [];
   for (const line of stdout.split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -232,6 +235,8 @@ async function run(options) {
     return;
   }
   const options = { workspace, write: argv.includes('--write'), route: routeArg, label: 'triflow' };
+  const toIdx = argv.indexOf('--timeout');
+  if (toIdx >= 0 && Number(argv[toIdx + 1]) > 0) options.timeoutMs = Number(argv[toIdx + 1]);
   const sidIdx = argv.indexOf('--session-id');
   if (sidIdx >= 0 && argv[sidIdx + 1]) {
     if (!/^[a-z0-9][a-z0-9_-]{0,160}$/i.test(argv[sidIdx + 1])) throw Error('session');

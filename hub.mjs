@@ -53,7 +53,6 @@ function withHistory(c, session, id, source, rootSeq, groupId, refs) {
   let budget = 24000
   for (let i = c.messages.length - 1; i >= seen; i--) {
     const m = c.messages[i]
-    if (m.scopes?.[id] && m.scopes[id] !== groupId) continue
     if (m.seq === source.seq || m.sender === id || m.sender === 'hub' || !m.shared || (m.sender === 'owner' && m.seq > rootSeq)) continue
     refs.push(...(m.attachments||[]))
     if (!budget) continue
@@ -274,6 +273,7 @@ export async function start({
   }
 
   const switching = new Set()
+  const switchControllers = new Map()
   function emit(type, data) {
     const packet = JSON.stringify({ type, data })
     for (const ws of sockets.clients) if (ws.readyState === 1) ws.send(packet)
@@ -499,9 +499,25 @@ export async function start({
       await detect()
       return
     }
+    if (type === 'modelGroup:cancel') {
+      const a = [agy, codexAgent, dsh].find(x => x.id === d.agentId)
+      check(a)
+      const ctrl = switchControllers.get(a.id)
+      if (ctrl) ctrl.abort()
+      switching.delete(a.id)
+      switchControllers.delete(a.id)
+      status(a, { status: 'offline', statusText: '已取消', retry: true, activity: '已取消重测，可选择其他模型组保存' })
+      emit('state', snapshot())
+      return
+    }
     if (type === 'modelGroup:select') {
       const a = [agy, codexAgent, dsh].find(a => a.id === d.agentId)
-      check(a && !switching.has(a.id) && !['working', 'reviewing'].includes(a.status))
+      check(a && (!['working', 'reviewing'].includes(a.status) || switching.has(a.id)))
+      if (switchControllers.has(a.id)) {
+        switchControllers.get(a.id).abort()
+        switchControllers.delete(a.id)
+        switching.delete(a.id)
+      }
       if (a === agy) {
         check(agyModels.some(m => m.id === d.groupId))
         state.agyModel = d.groupId
@@ -513,25 +529,41 @@ export async function start({
       }
       const selected = choice(a.id)
       switching.add(a.id)
+      const probeCtrl = new AbortController()
+      switchControllers.set(a.id, probeCtrl)
+      const onHubAbort = () => probeCtrl.abort()
+      signal.addEventListener('abort', onHubAbort, { once: true })
+      const probeTimer = setTimeout(() => probeCtrl.abort(), 25000)
       const start = performance.now()
       const nextProto = a === agy ? 'agy CLI · ' + selected.id
         : a === codexAgent ? codexProtocol()
         : dshProtocol()
-      status(a, { status: 'working', statusText: '检测中', activity: '正在验证短句回包', protocol: nextProto })
+      status(a, { status: 'working', statusText: '检测中', activity: '正在验证短句回包（25秒超时，可随时取消）', protocol: nextProto })
       emit('state', snapshot())
       try {
-        const result = await health({ ...a }, signal, selected)
+        const result = await health({ ...a }, probeCtrl.signal, selected)
         check(result.status === 'idle')
-        const reply = await invoke({ ...a }, 'Reply exactly TRIFLOW_OK. No tools.', signal, selected)
+        const reply = await invoke({ ...a }, 'Reply exactly TRIFLOW_OK. No tools.', probeCtrl.signal, selected, undefined, { timeoutMs: 25000 })
+        if (probeCtrl.signal.aborted) throw Object.assign(Error(), { code: 'TIMEOUT' })
         if (reply.kind !== 'answer' || reply.text?.trim() !== 'TRIFLOW_OK') throw Object.assign(Error(), { code: reply.code })
-        status(a, { status: 'idle', statusText: '待命', retry: false, activity: 'TRIFLOW_OK · ' + Math.round(performance.now() - start) + ' ms', latency: result.latency })
+        if (switchControllers.get(a.id) === probeCtrl) {
+          status(a, { status: 'idle', statusText: '待命', retry: false, activity: 'TRIFLOW_OK · ' + Math.round(performance.now() - start) + ' ms', latency: result.latency })
+        }
       } catch (err) {
-        if (a === dsh && err.code === 'DSH_AUTH') fs.writeFileSync(failureFile, '403')
-        status(a, { status: 'offline', statusText: '失败', retry: true, activity: failure(err.code) })
+        if (switchControllers.get(a.id) === probeCtrl) {
+          if (a === dsh && err.code === 'DSH_AUTH') fs.writeFileSync(failureFile, '403')
+          const code = probeCtrl.signal.aborted ? 'TIMEOUT' : err.code
+          status(a, { status: 'offline', statusText: '失败', retry: true, activity: failure(code) })
+        }
       } finally {
-        switching.delete(a.id)
-        emit('state', snapshot())
-        emit('modelGroup:result', { ...(a === dsh ? {} : { agentId: a.id }), groupId: selected.id, ok: a.status === 'idle' })
+        clearTimeout(probeTimer)
+        signal.removeEventListener('abort', onHubAbort)
+        if (switchControllers.get(a.id) === probeCtrl) {
+          switchControllers.delete(a.id)
+          switching.delete(a.id)
+          emit('state', snapshot())
+          emit('modelGroup:result', { ...(a === dsh ? {} : { agentId: a.id }), groupId: selected.id, ok: a.status === 'idle' })
+        }
       }
       return
     }

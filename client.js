@@ -357,7 +357,9 @@ function settings(page='groups',focus){
  const section=id=>{
    const {items,activeId,effort=''}=state.modelGroups[id]
    const m=meta[id]
-   const busy=['working','reviewing'].includes(state.agents.find(a=>a.id===id).status)
+   const ag=state.agents.find(a=>a.id===id)
+   const probing=ag.status==='working'&&ag.statusText==='检测中'
+   const busy=['working','reviewing'].includes(ag.status)&&!probing
    const grouped=id==='agy'?groupModelItems(items):items.map(item=>({kind:'single',item}))
    const cardsHtml=grouped.map(entry=>{
      if(entry.kind==='family'){
@@ -385,7 +387,7 @@ function settings(page='groups',focus){
    return `<section data-section="${id}"><div class="group-caption"><span class="agent-avatar ${id}">${m.badge}</span>${m.title}</div>
    <div class="engine-list" role="radiogroup" aria-label="${id}">${cardsHtml}</div>
    ${codexEffortBar}
-   <div class="engine-actions"><button class="btn-primary save-engine" ${busy||!items.some(g=>g.id===activeId)?'disabled':''}>${busy?'引擎忙碌中…':'保存并重测'}</button>${m.addBtn}</div></section>`
+   <div class="engine-actions"><button class="btn-primary save-engine" ${busy||!items.some(g=>g.id===activeId)?'disabled':''}>${busy?'引擎忙碌中…':probing?'重新测试':'保存并重测'}</button>${probing?`<button class="btn-outline" type="button" onclick="send('modelGroup:cancel',{agentId:'${id}'})">取消重测</button>`:''}${m.addBtn}</div></section>`
  }
  const sig=settingsSig()
  openModal('设置',tabs+`<div id="groupList" data-active="${sig}">${section('agy')}${section('codex')}${section('dsh')}</div>

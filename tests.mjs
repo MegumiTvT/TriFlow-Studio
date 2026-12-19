@@ -269,7 +269,7 @@ test('Gemini selection, restart, exact scoped sessions, incremental history and 
  await post('modelGroup:select',{agentId:'agy',groupId:cards[1].id})
  await send('agy','four');await hub.idle()
  assert.equal(calls.at(-1).prior,undefined)
- assert.ok(!calls.at(-1).p.includes('peer-text')&&!calls.at(-1).p.includes('one'))
+ assert.ok(!calls.at(-1).p.includes('local-secret')&&calls.at(-1).p.includes('peer-text'))
  const other=calls.at(-1).session
  assert.equal((await state()).sessions,undefined)
  await hub.close()
