@@ -10,7 +10,9 @@ function resolveHarnessInstall() {
   if (process.env.TRIFLOW_HARNESS_EXE) candidates.push(path.dirname(process.env.TRIFLOW_HARNESS_EXE));
   if (process.env.DSH_EXE) candidates.push(path.dirname(process.env.DSH_EXE));
   if (process.env.LOCALAPPDATA) candidates.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'DeepSeek Harness'));
-  candidates.push('C:\\Program Files\\DeepSeek Harness', 'D:\\DeepSeek Harness', 'C:\\DeepSeek Harness');
+  for (const root of [process.env.ProgramFiles,process.env.SystemDrive && process.env.SystemDrive+'/',path.parse(__dirname).root]) {
+    if (root) candidates.push(path.join(root,'DeepSeek Harness'));
+  }
   for (const dir of candidates) {
     if (!dir) continue;
     const exe = path.join(dir, 'DeepSeek Harness.exe');
@@ -107,6 +109,7 @@ function redact(text) {
 }
 
 function classifyFailure(text) {
+  if (/\b400\b|UNSUPPORTED_CONTENT|does not support images|multimodal|image.*unsupported/i.test(text)) return 'unsupported-image';
   if (/401|403|UNAUTHORIZED|API_KEY|credential.*(?:missing|unavailable|not found)/i.test(text)) return 'authentication';
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|fetch failed|network|proxy|timed out/i.test(text)) return 'network';
   if (/SESSION_QUERY_SESSION_NOT_FOUND|does not exist; omit --session-id/i.test(text)) return 'unknown-session';
@@ -135,19 +138,21 @@ async function run(options) {
   const overlay = [
     { insert: [{ id: 'bridge-credentials', name: credsMod,
       config: { path: path.join(existingHome, '.credentials.yaml'), watch: false } }] },
+    ...(process.env.TRIFLOW_IMAGES ? [{ insert: [{ id:'triflow-images', name:path.join(__dirname,'harness-images.mjs') }] }] : []),
     { id: 'llm-pi-ai', config: { providers: { [route.provider]: route.profile } } },
     { id: 'agent-default-model', config: { provider: route.provider, model: route.modelId } },
     ...['llm-deepseek', 'llm-deepseek-account', 'session-title-llm', 'tool-web',
       'tool-subagent', 'tool-subagent-fork', 'tool-workflow',
       'tool-read', 'tool-write', 'tool-edit', 'tool-glob', 'tool-grep',
-      'tool-pwsh', 'pwsh-sandbox', 'tool-bash', 'bash-sandbox', 'tool-jobs'].map(id => ({ id, disabled: true })),
+      'tool-pwsh', 'pwsh-sandbox', 'tool-bash', 'bash-sandbox', 'tool-jobs'].filter(id => !options.write || !['tool-read','tool-write','tool-edit'].includes(id)).map(id => ({ id, disabled: true })),
     { id: 'system-prompt', config: { personaPrefix:
-      'You are participating in a multi-agent text collaboration room. Answer concisely without invoking tools or modifying files.' } }
+      options.write ? 'Only edit requested files in your independent workspace. Return [[FILE: path]].' : 'You are participating in a multi-agent text collaboration room. Answer concisely without invoking tools or modifying files.' } }
   ];
   const overlayPath = path.join(runRoot, 'overlay.json');
   fs.writeFileSync(overlayPath, JSON.stringify(overlay, null, 2), { flag: 'wx' });
   const cli = path.join(runtime, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js');
   const args = ['--expose-internals', cli, '--profile', 'headless', '--patch', overlayPath, '--json'];
+  args.push('--permission-mode',options.write ? 'workspace-write' : 'read-only');
   if (options.sessionId) args.push('--session-id', options.sessionId);
   args.push('-');
   const childEnv = {
@@ -156,7 +161,7 @@ async function run(options) {
     DSH_HOME: stateRoot,
     DSH_AGENTS_HOME: path.join(stateRoot, 'agents'),
     DSH_TELEMETRY_DISABLED: '1',
-    DSH_PERMISSION_MODE: 'read-only',
+    DSH_PERMISSION_MODE: options.write ? 'workspace-write' : 'read-only',
     TEMP: path.join(stateRoot, 'tmp'),
     TMP: path.join(stateRoot, 'tmp')
   };
@@ -227,7 +232,7 @@ async function run(options) {
     console.log(version);
     return;
   }
-  const options = { workspace, mode: 'read-only', route: routeArg, label: 'triflow' };
+  const options = { workspace, write: argv.includes('--write'), route: routeArg, label: 'triflow' };
   const sidIdx = argv.indexOf('--session-id');
   if (sidIdx >= 0 && argv[sidIdx + 1]) {
     if (!/^[a-z0-9][a-z0-9_-]{0,160}$/i.test(argv[sidIdx + 1])) throw Error('session');

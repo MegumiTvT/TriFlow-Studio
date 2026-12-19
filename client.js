@@ -28,6 +28,10 @@ function connect(){
      if($('groupList')&&$('modalBackdrop').classList.contains('open'))settings()
      return showToast(data.ok?'已保存 · TRIFLOW_OK':'已保存，重测未通过，请查看连接状态')
    }
+   if(type==='local:notice'&&current?.id===data.channelId){
+     api('/api/prefs').then(r=>r.json()).then(p=>{if(p.tail)showToast(p.tail)}).catch(()=>{})
+     return
+   }
    if(type==='error')return showToast(data)
    if(type==='agent:status'){
      const targetAgent=state?.agents?.find(a=>a.id===data.id)
@@ -48,6 +52,8 @@ function connect(){
      selectTarget(document.querySelector('.chip.all'))
    }
    current=state.channels.find(c=>c.id===state.currentChannel)
+   $('permission').value=current.permission
+   renderPending()
    applyTheme(state.theme,true)
    renderChannels()
    renderAgents()
@@ -103,8 +109,9 @@ function renderMessages(){
    const body=esc(m.text).replace(/@(反重力|Codex|DeepSeek Harness|DeepSeek|所有人)/gi,(s,n)=>`<span class="mention ${({'反重力':'agy',codex:'codex','deepseek harness':'dsh',deepseek:'dsh'})[n.toLowerCase()]||'all'}">${s}</span>`)
    return `<div class="msg-row" id="m${m.id}"><div class="msg-avatar agent-avatar ${sender}">${a?.short||(m.sender==='hub'?'TF':'你')}</div>
    <div class="msg-body"><div class="msg-meta"><span class="msg-sender">${esc(m.name)}</span><span class="msg-tag ${sender}">${esc(m.tag)}</span>
-   <span class="msg-time">${esc(m.time)}</span></div><div class="msg-text">${body}</div>${rich(m)}</div></div>`
+   <span class="msg-time">${esc(m.time)}</span></div><div class="msg-text">${body}</div>${rich(m)}${fileRow(m.attachments)}</div></div>`
  }).join('')
+ hydrate(stream)
  if(!current.messages.length)stream.innerHTML+=`<div class="glass-card rich-card"><div class="rich-card-header">${esc(current.name)}<span class="msg-tag codex">TriFlow</span></div><div class="rich-card-body">${mode==='仅讨论'?'消息仅保留在本频道，不调用引擎。':'用 @ 点名或选择下方成员（反重力 / Codex / DeepSeek）。'}<br>${mode==='自动接力'?'回复中的点名会转交原问题和上轮回复，每 4 跳等待你拍板。':mode==='人工点名'?'成员只回复一轮。':''}</div></div>`
  stream.scrollTop=stream.scrollHeight
 }
@@ -142,6 +149,7 @@ async function retest(){
 }
 function preview(i){
  const a=current.artifacts[i]
+ if(a.attachment)return showFile(a.attachment)
  openModal(a.name,`<div class="bridge-path">${esc(a.path)}</div><pre class="code-snippet">${esc(a.previewText)}</pre>`)
 }
 function edit(title,html,submit){
@@ -171,7 +179,9 @@ function sendMessage(){
  if(!current)return showToast('正在连接 Hub')
  const text=input.value.trim()
  if(text&&text.length>12000)return showToast('消息超过 12000 字')
- if(text&&send('message:send',{text,targets:[target],mode:current.mode})){input.value='';$('mentionPopover').classList.remove('open')}
+ if(uploading.has(current.id))return showToast('正在上传附件')
+ const attachmentIds=(pending.get(current.id)||[]).map(f=>f.id)
+ if((text||attachmentIds.length)&&send('message:send',{text,attachmentIds,targets:[target],mode:current.mode})){pending.delete(current.id);renderPending();input.value='';$('mentionPopover').classList.remove('open')}
 }
 function approve(messageId,approved){send('approval:action',{messageId,approved})}
 function inspectAgent(id){openModal('成员详情',bridge(state.agents.find(a=>a.id===id)))}
@@ -298,11 +308,30 @@ function settings(page='groups',focus){
    openModal('设置',tabs+`<div class="glass-card preferences">
    <strong>外观与窗口</strong><p>右上角选择浅色、深色或跟随系统。关闭窗口后驻留托盘，双击托盘图标恢复。</p>
    <strong>接力规则</strong><p>自动接力每 4 跳等待审批。人工点名仅发送一轮，仅讨论只保存在本机。</p>
+   <strong>Codex 桌面端对话</strong>
+   <div class="local-controls"><label><input id="desktopMode" type="checkbox"> 桌面端可见模式</label>
+   <button class="btn-outline" id="newThread" onclick="manageThread('new')">新建对话</button>
+   <button class="btn-outline" onclick="listThreads()">加载近期对话</button></div>
+   <div class="local-controls"><select id="threadList" class="add-task-input" aria-label="近期对话"><option value="">${current.binding?'已绑定 · '+esc(current.binding.slice(0,8)):'未绑定'}</option></select>
+   <button class="btn-outline" id="bindThread" onclick="manageThread('bind')">绑定当前频道</button></div>
+   <strong>Codex 自动压缩（仅存本机）</strong>
+   <div class="local-controls"><select class="add-task-input" id="policy" aria-label="压缩策略">
+   <option value="api_key_only">仅 API Key / 中转站自动开启（推荐）</option><option value="always">始终开启</option><option value="off">关闭</option></select>
+   <label>轮数 <input class="add-task-input" id="threshold" type="number" min="1" value="85"></label></div>
+   <textarea class="add-task-input" id="tail" maxlength="4000" placeholder="本机附加尾注（可选，仅在本机显示）"></textarea>
+   <div class="local-controls"><button class="btn-outline" id="saveLocal" disabled onclick="saveLocal()">保存本机设置</button></div>
+   <strong>附件存储与自动清理（仅本机）</strong>
+   <p id="storageSummary">正在统计本地附件占用…</p>
+   <div class="local-controls"><label>自动保留（天）<input class="add-task-input" id="retentionDays" type="number" min="0" max="3650" value="14"></label>
+   <label>总量上限（MB）<input class="add-task-input" id="maxStorageMB" type="number" min="10" max="10240" value="500"></label></div>
+   <div class="local-controls"><button class="btn-outline" type="button" onclick="pruneFiles('expired',7)">清理 7 天前附件</button>
+   <button class="btn-outline" type="button" onclick="pruneFiles('all')">一键清空全部附件</button></div>
    <strong>成员工作目录（可选修改）</strong>
    <div class="ws-list">${state.agents.map(a=>`<div class="ws-row">
      <span class="ws-label">${esc(a.name)}</span>
      <div class="ws-edit"><input class="add-task-input" id="ws-${a.id}" value="${esc(a.dir)}">
      <button class="btn-outline" type="button" onclick="saveWorkspace('${a.id}')">保存</button></div></div>`).join('')}</div></div>`)
+   loadLocal()
    return
  }
  const meta={
@@ -322,9 +351,9 @@ function settings(page='groups',focus){
        const isSelected=Boolean(activeVariant)
        return `<div class="glass-card group-option family-option" role="radio" tabindex="${busy?-1:0}" aria-checked="${isSelected}" data-group="${esc(chosen.id)}" ${busy?'aria-disabled="true"':''}>
        <div class="family-head"><i></i><span class="group-meta"><strong>${esc(entry.name)}</strong>${isSelected?'<span class="status-pill idle">当前使用</span>':''}
-       <br><code class="variant-code">${esc(chosen.model)}</code></span></div>
+       <br><code class="variant-code">${esc(chosen.model||chosen.id)}</code></span></div>
        <div class="effort-row"><span class="effort-label">思考强度</span><div class="effort-pills">
-       ${entry.variants.map(v=>`<button type="button" class="effort-pill ${v.id===chosen.id?'active':''}" data-variant="${esc(v.id)}" data-model="${esc(v.model)}" ${busy?'disabled':''}>${esc(v.effortLabel)}</button>`).join('')}
+       ${entry.variants.map(v=>`<button type="button" class="effort-pill ${v.id===chosen.id?'active':''}" data-variant="${esc(v.id)}" data-model="${esc(v.model||v.id)}" ${busy?'disabled':''}>${esc(v.effortLabel)}</button>`).join('')}
        </div></div></div>`
      }
      const g=entry.item
@@ -415,4 +444,138 @@ window.chrome?.webview?.addEventListener('message',e=>{
  if(e.data.agyMissing)showToast('请先打开 Antigravity 主窗口')
  if(e.data.resolved&&state?.theme==='system')document.documentElement.dataset.resolvedTheme=e.data.resolved
 })
+const pending=new Map(),uploading=new Set()
+async function api(url,body,headers={}){
+ const r=await fetch(url,{method:'POST',headers:{'X-Triflow':key,...headers},body})
+ if(!r.ok)throw Error(r.status===409?'桌面端对话正被占用，请等待当前任务结束':'操作失败，请检查配置、文件或会话占用')
+ return r
+}
+async function refreshStorage(){
+ const el=$('storageSummary')
+ if(!el)return
+ try{
+   const s=await (await api('/api/storage')).json()
+   if(el!==$('storageSummary'))return
+   const mb=s.totalBytes<1048576?(s.totalBytes/1024).toFixed(1)+' KB':(s.totalBytes/1048576).toFixed(2)+' MB'
+   el.textContent=`当前附件占用：${mb}（${s.fileCount} 个文件）· 保留 ${s.retentionDays||0} 天 / 上限 ${s.maxStorageMB} MB`
+ }catch{el.textContent='附件统计读取失败'}
+}
+async function pruneFiles(mode,days){
+ try{
+   await api('/api/event',JSON.stringify({type:'attachments:prune',data:{mode,days}}))
+   showToast(mode==='all'?'已清空全部本地附件':'已清理过期本地附件')
+   await refreshStorage()
+ }catch(e){showToast(e.message)}
+}
+async function loadLocal(){
+ const field=$('tail')
+ try{
+   const p=await (await api('/api/prefs')).json()
+   if(field!==$('tail'))return
+   $('desktopMode').checked=p.desktop
+   $('threshold').value=p.threshold
+   $('policy').value=p.policy
+   field.value=p.tail
+   if($('retentionDays'))$('retentionDays').value=p.retentionDays??14
+   if($('maxStorageMB'))$('maxStorageMB').value=p.maxStorageMB??500
+   $('saveLocal').disabled=false
+   refreshStorage()
+ }catch(e){showToast(e.message)}
+}
+async function saveLocal(){
+ const data={
+   desktop:$('desktopMode').checked,
+   threshold:Number($('threshold').value),
+   policy:$('policy').value,
+   tail:$('tail').value,
+   retentionDays:Number($('retentionDays')?.value??14),
+   maxStorageMB:Number($('maxStorageMB')?.value??500)
+ }
+ try{await api('/api/event',JSON.stringify({type:'prefs',data}));showToast('本机设置已保存');refreshStorage()}catch(e){showToast(e.message)}
+}
+async function listThreads(){
+ try{
+   const rows=await (await api('/api/threads')).json()
+   $('threadList').replaceChildren(new Option('选择近期对话',''),...rows.map(t=>new Option(t.name,t.id)))
+ }catch{showToast('请启用桌面端模式并选择本地 Codex CLI')}
+}
+async function manageThread(action){
+ const id=$('threadList').value
+ if(action==='bind'&&!id)return showToast('请先选择一条对话')
+ try{
+   await api('/api/event',JSON.stringify({type:'codex:'+action,data:{id,channelId:current.id}}))
+   closeModal();showToast('已绑定当前频道')
+ }catch(e){showToast(e.message)}
+}
+function fileRow(files=[],draft=false){
+ return '<div class="file-row">'+files.map(f=>{
+   if(f.cleaned)return '<span class="file-tile cleaned"><b>已清理</b><span>'+esc(f.name)+'<small>附件已自动或手动清理</small></span></span>'
+   const badge=f.isImage?'<img alt="" data-url="'+esc(f.url)+'">':'<b>'+esc(f.name.split('.').pop().toUpperCase())+'</b>'
+   const size=f.size<1024?f.size+' B':(f.size/1024).toFixed(1)+' KB'
+   return '<button class="file-tile" data-file="'+esc(f.id)+'">'+badge+'<span>'+esc(f.name)+'<small>'+size+'</small></span></button>'+(draft?'<button class="btn-glass" aria-label="移除附件" data-remove="'+esc(f.id)+'">✕</button>':'')
+ }).join('')+'</div>'
+}
+async function fillImage(img,url){
+ try{
+   const link=URL.createObjectURL(await (await api(url)).blob())
+   if(!img.isConnected)return URL.revokeObjectURL(link)
+   img.onload=img.onerror=()=>URL.revokeObjectURL(link)
+   img.src=link
+ }catch{img.alt='预览失败'}
+}
+function hydrate(root){root.querySelectorAll('img[data-url]').forEach(img=>fillImage(img,img.dataset.url))}
+async function showFile(f){
+ if(f.isImage){openModal(f.name,'<img class="file-large" alt="">');return fillImage(document.querySelector('.file-large'),f.url)}
+ const id=current.id
+ try{
+   const response=await api(f.url)
+   if(f.mime==='application/pdf'){
+     const link=URL.createObjectURL(await response.blob())
+     openModal(f.name,'<a class="btn-glass" download="'+esc(f.name)+'" href="'+link+'">保存 PDF</a>')
+     setTimeout(()=>URL.revokeObjectURL(link),60000)
+   }else{
+     const text=await response.text()
+     if(current.id===id)openModal(f.name,'<pre class="file-text">'+esc(text)+'</pre>')
+   }
+ }catch(e){showToast(e.message)}
+}
+function renderPending(){
+ const list=pending.get(current.id)||[]
+ $('fileStrip').innerHTML=list.length?fileRow(list,true):''
+ hydrate($('fileStrip'))
+}
+document.addEventListener('click',e=>{
+ const button=e.target.closest('[data-file],[data-remove]')
+ if(!button)return
+ const list=pending.get(current.id)||[]
+ if(button.dataset.remove){
+   pending.set(current.id,list.filter(f=>f.id!==button.dataset.remove))
+   return renderPending()
+ }
+ const f=[...list,...current.messages.flatMap(m=>m.attachments||[])].find(f=>f.id===button.dataset.file)
+ if(f)showFile(f)
+})
+async function uploadFiles(files){
+ const id=current.id
+ if(uploading.has(id))return showToast('请等待上传完成')
+ uploading.add(id)
+ try{
+   for(const file of files){
+     const list=pending.get(id)||[]
+     if(list.length>=20||file.size>10485760){showToast('最多 20 个附件，单个上限 10 MB');continue}
+     const f=await (await api('/api/upload',file,{'X-Channel':id,'X-Name':encodeURIComponent(file.name)})).json()
+     pending.set(id,[...(pending.get(id)||[]),f])
+     if(current.id===id)renderPending()
+   }
+ }catch(e){showToast(e.message)}finally{uploading.delete(id)}
+}
+$('filePicker').onchange=e=>{uploadFiles([...e.target.files]);e.target.value=''}
+const zone=$('dropZone')
+zone.ondragover=e=>{e.preventDefault();zone.classList.add('dragging')}
+zone.ondragleave=e=>{if(!zone.contains(e.relatedTarget))zone.classList.remove('dragging')}
+zone.ondrop=e=>{e.preventDefault();zone.classList.remove('dragging');uploadFiles([...e.dataTransfer.files])}
+input.onpaste=e=>{
+ const files=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'))
+ if(files.length){e.preventDefault();uploadFiles(files)}
+}
 connect()

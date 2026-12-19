@@ -12,8 +12,8 @@ const cards=modelCards('gemini-4-neon-medium\n'+'gemini-4-neon-high\n')
 const health=async a=>({...a,...(a.id==='agy'?{models:cards}:{}),status:'idle',statusText:'待命',latency:1})
 const root=path.join(import.meta.dirname,'data','tests')
 fs.mkdirSync(root,{recursive:true})
-async function fixture(t,invoke=async()=>{throw Error('unexpected')},dir=fs.mkdtempSync(path.join(root,'run-'))){
- const hub=await start({dir,health,invoke})
+async function fixture(t,invoke=async()=>{throw Error('unexpected')},dir=fs.mkdtempSync(path.join(root,'run-')),appServer){
+ const hub=await start({dir,health,invoke,appServer})
  t.after(()=>hub.close())
  const headers={'X-Triflow':hub.key}
  const state=async()=> (await fetch(hub.origin+'/api/state',{headers})).json()
@@ -186,8 +186,8 @@ test('failed selection retest signals denial, never silently falls back',async t
  assert.ok(fs.existsSync(path.join(dir,'dsh-denied')))
 })
 test('custom OpenAI/Gemini API, Codex relay & effort persist privately and workspace update persists',async t=>{
- const secret='sk-NEVER_EXPOSE_TO_CLIENT_123456'
- const cdxSecret='sk-NEVER_EXPOSE_CODEX_RELAY_456'
+ const secret=crypto.randomUUID()
+ const cdxSecret=crypto.randomUUID()
  const {post,state,dir}=await fixture(t,async()=>({kind:'answer',nativeSessionId:'mock',text:'TRIFLOW_OK'}))
  await post('customProvider:add',{agentId:'dsh',name:'MyRelay',baseURL:'https://relay.example.test/v1',model:'deepseek-chat',apiKey:secret})
  await post('customProvider:add',{agentId:'codex',name:'CodexRelay',baseURL:'https://codex-relay.example.test/v1',model:'gpt-5.3-codex',apiKey:cdxSecret})
@@ -331,4 +331,239 @@ test('random marker only in first channel, resume argv after hub restart, clean 
  assert.deepEqual(calls.map(x=>x.marked),[true,false,false])
  assert.equal(calls[0].id,calls[1].id)
  assert.notEqual(calls[0].id,calls[2].id)
+})
+
+
+import {ask,askCustomApi} from './adapters.mjs'
+import {connection,desktop} from './codex-app-server.mjs'
+import {apply as imagePlugin} from './harness-images.mjs'
+
+function local(hub,url,body,extra={}) {
+ return fetch(hub.origin+url,{method:body===undefined?'GET':'POST',headers:{Origin:hub.origin,'X-Triflow':hub.key,...extra},body})
+}
+function upload(hub,name,body,extra={}) {
+ return local(hub,'/api/upload',body,{'X-Channel':'triflow','X-Name':encodeURIComponent(name),...extra})
+}
+test('attachment authorization, traversal, MIME, 10 MiB and channel ownership',async t=>{
+ const {hub,post,state}=await fixture(t)
+ for(const h of [{'X-Triflow':'bad'},{Origin:'https://bad.test'},{Origin:''}])
+   assert.equal((await upload(hub,'test.txt','x',h)).status,403)
+ for(const name of ['../escape.md','..\\evil.js','test.exe','a.txt:b.js','fake.png','custom-providers.json'])
+   assert.equal((await upload(hub,name,'x')).status,400)
+ assert.equal((await upload(hub,'big.log',Buffer.alloc(10485761,65))).status,400)
+ assert.equal((await upload(hub,'full.log',Buffer.alloc(10485760,65))).status,200)
+ const meta=await (await upload(hub,'中文.html','<script>')).json()
+ assert.deepEqual(Object.keys(meta),['id','name','mime','size','isImage','url'])
+ const r=await local(hub,meta.url)
+ assert.equal(r.headers.get('content-type'),'text/html')
+ assert.match(r.headers.get('content-security-policy'),/sandbox/)
+ assert.equal(await r.text(),'<script>')
+ assert.equal((await local(hub,meta.url,undefined,{Origin:'null'})).status,403)
+ assert.equal((await local(hub,meta.url+'%2f..')).status,404)
+ await post('channel:create',{name:'second'})
+ const channelId=(await state()).currentChannel
+ assert.equal((await local(hub,meta.url.replace('triflow',channelId))).status,400)
+ await post('message:send',{channelId,mode:'discuss_only',attachmentIds:[meta.id]},400)
+})
+test('isolated workspaces, permission persistence, snapshot limit, immutable copy and unread relay',async t=>{
+ const seen=[]
+ const invoke=async(a,text,signal,group,previous,opts)=>{
+   seen.push({text,opts})
+   const file=path.join(a.dir,'result.md')
+   if(opts.write && a.id==='codex')fs.writeFileSync(file,'first revision')
+   return {kind:'answer',nativeSessionId:a.id,text:a.id==='codex'?
+     '[[FILE: ../outside.md]] [[FILE: custom-providers.json]] [[FILE: config.toml]] [[FILE: alias.txt]] [[FILE: result.md]]'.repeat(6)+' @反重力':'ok'}
+ }
+ const {dir,hub,state,post,channel}=await fixture(t,invoke)
+ const cwd=(await state()).agents.find(a=>a.id==='codex').dir
+ fs.writeFileSync(path.join(cwd,'../outside.md'),'denied')
+ fs.linkSync(path.join(cwd,'../outside.md'),path.join(cwd,'alias.txt'))
+ fs.writeFileSync(path.join(cwd,'custom-providers.json'),'{}')
+ await post('workspace:update',{agentId:'agy',dir:cwd},400)
+ assert.equal((await channel()).permission,'read')
+ const f=await (await upload(hub,'spec.md','shared example')).json()
+ await post('message:send',{text:'@DeepSeek read',mode:'manual',attachmentIds:[f.id]})
+ await hub.idle()
+ assert.equal(seen[0].opts.write,false)
+ await post('permission',{permission:'invalid'},400)
+ await post('permission',{permission:'write'})
+ await post('message:send',{text:'@Codex implement'})
+ await hub.idle()
+ assert.match(seen[1].text,/shared example/)
+ assert.match(seen[2].text,/first revision/)
+ assert.equal(seen[1].opts.write,true)
+ const c=await channel(),files=c.messages.find(m=>m.sender==='codex').attachments
+ assert.equal(files.length,5)
+ assert.ok(files.every(f=>f.name==='result.md'))
+ assert.ok(c.artifacts.some(a=>a.attachment?.id===files[0].id))
+ fs.writeFileSync(path.join(cwd,'result.md'),'new')
+ assert.equal(await (await local(hub,files[0].url)).text(),'first revision')
+ await hub.close()
+ assert.equal((await (await fixture(t,invoke,dir)).channel()).permission,'write')
+})
+test('OpenAI and Gemini images fall back exactly once on HTTP 400',async t=>{
+ const image={path:path.join(import.meta.dirname,'design','app-icon.png'),mime:'image/png'}
+ const calls=[]
+ t.mock.method(globalThis,'fetch',async(url,{body})=>{
+   calls.push(JSON.parse(body))
+   return calls.length%2?new Response('image unsupported',{status:400}):Response.json({choices:[{message:{content:'OK'}}],candidates:[{content:{parts:[{text:'OK'}]}}]})
+ })
+ for(const baseURL of ['https://example.test','https://generativelanguage.googleapis.com']){
+   const answer=await askCustomApi({baseURL,model:'test'},'sample',undefined,undefined,'role',[image])
+   assert.equal(answer.text,'OK')
+ }
+ assert.equal(calls.length,4)
+ assert.match(calls[0].messages[1].content[1].image_url.url,/^data:image\/png;base64,/)
+ assert.equal(calls[1].messages[1].content,'sample')
+ assert.equal(calls[2].contents[0].parts[1].inline_data.mime_type,'image/png')
+ assert.deepEqual(calls[3].contents[0].parts,[{text:'sample'}])
+})
+test('Harness per-request image stream and agy scoped permissions',async()=>{
+ const img=path.join(import.meta.dirname,'design','app-icon.png')
+ let hook
+ const original=process.env.TRIFLOW_IMAGES
+ try{
+   process.env.TRIFLOW_IMAGES=JSON.stringify([{path:img,mime:'image/png'}])
+   imagePlugin({on:(name,fn)=>{assert.equal(name,'llm/stream');hook=fn},get:()=>({saveImage:async i=>({mediaType:i.mediaType})})})
+   const msg={role:'user',content:[]}
+   for await(const block of hook({messages:[msg]},function*(){yield msg.content[0]}))assert.equal(block.attachment.mediaType,'image/png')
+   assert.equal(msg.content.length,0)
+ }finally{if(original===undefined)delete process.env.TRIFLOW_IMAGES;else process.env.TRIFLOW_IMAGES=original}
+ for(const write of [true,false]){
+   const {args}=agyRequest('prompt',defaultModel,'prior',{write,attachmentDir:root})
+   assert.equal(args[args.indexOf('--mode')+1],write?'accept-edits':'plan')
+   assert.equal(args[args.indexOf('--add-dir')+1],root)
+ }
+})
+function fakeServer(accountType,provider='openai',fail=false) {
+ const calls=[],listeners=new Set()
+ const rpc={listeners,async call(method,p){
+   calls.push({method,p})
+   const thread={id:p.threadId||'created',modelProvider:provider}
+   if(method==='thread/list')return {data:[{id:'existing',source:'vscode',name:'mock'},{id:'hidden',source:'cli'}]}
+   if(method==='thread/start'||method==='thread/resume')return {thread}
+   if(method==='account/read')return {account:{type:accountType}}
+   if(method==='turn/start'||method==='thread/compact/start'){
+     const compact=method==='thread/compact/start'
+     const turn={id:'turn-'+calls.length,status:compact&&fail?'failed':'completed'}
+     for(const fn of listeners){
+       fn('turn/started',{threadId:thread.id,turn})
+       fn('item/completed',{threadId:thread.id,turnId:turn.id,item:compact?{type:'contextCompaction'}:{type:'agentMessage',text:'ok'}})
+       fn('turn/completed',{threadId:thread.id,turn})
+     }
+     return compact?{}:{turn}
+   }
+   return {}
+ }}
+ return {engine:desktop(rpc),calls}
+}
+test('app-server desktop creation, localImage, binding validation and channel isolation',async t=>{
+ const {engine,calls}=fakeServer('chatgpt')
+ const {hub,post,channel,state}=await fixture(t,ask,undefined,engine)
+ await post('codex:new')
+ assert.equal((await channel()).binding,'created')
+ assert.equal(calls[0].p.ephemeral,false)
+ assert.equal(calls[0].p.sandbox,'read-only')
+ assert.equal(calls[1].p.name,'TriFlow · '+(await channel()).name)
+ const image=await (await upload(hub,'icon.png',fs.readFileSync(path.join(import.meta.dirname,'design/app-icon.png')))).json()
+ await post('permission',{permission:'write'})
+ await post('message:send',{text:'@Codex test',attachmentIds:[image.id]})
+ await hub.idle()
+ const params=calls.find(c=>c.method==='turn/start').p
+ assert.equal(params.input[1].type,'localImage')
+ assert.equal(params.sandboxPolicy.type,'workspaceWrite')
+ await post('codex:bind',{id:'hidden'},400)
+ await post('codex:bind',{id:'existing'})
+ assert.equal((await channel()).binding,'existing')
+ await post('channel:create',{name:'other'})
+ const channelId=(await state()).currentChannel
+ await post('codex:bind',{channelId,id:'existing'},400)
+ assert.equal((await state()).channels[1].binding,undefined)
+})
+for(const [policy,account,provider,expected,fail] of [
+ ['off','apiKey','openai',0],['always','chatgpt','openai',1],['api_key_only','chatgpt','openai',0],
+ ['api_key_only','apiKey','openai',1],['api_key_only','chatgpt','custom',1],['always','chatgpt','openai',1,true]
+])test(['native compaction',policy,account,provider,fail?'failed':'ok'].join(' '),async t=>{
+ const {engine,calls}=fakeServer(account,provider,fail)
+ const {hub,dir,state,post,channel}=await fixture(t,ask,undefined,engine)
+ const tail=crypto.randomUUID()
+ await post('prefs',{policy,threshold:2,desktop:true,tail})
+ for(let i=0;i<2;i++){
+   await post('message:send',{text:'@Codex test'})
+   await hub.idle()
+   assert.equal(calls.filter(c=>c.method==='thread/compact/start').length,i*expected)
+ }
+ const saved=fs.readFileSync(path.join(dir,'studio.json'),'utf8')
+ assert.ok(!saved.includes(tail)&&!JSON.stringify(await state()).includes(tail))
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'local-prefs.json'))).tail,tail)
+ assert.equal(Object.values(JSON.parse(saved).sessions)[0].turnCount,expected&&!fail?0:2)
+ if(expected)assert.match((await channel()).messages.at(-1).text,fail?/保留计数/:/已自动完成/)
+})
+
+
+test('agy only sees referenced read-only copies, released after turn',async t=>{
+ let view,contents,mode
+ const {hub,post}=await fixture(t,async(a,p,s,g,prev,options)=>{
+   view=options.attachmentDir
+   contents=fs.readdirSync(view)
+   mode=fs.statSync(path.join(view,contents[0])).mode
+   return {kind:'answer',text:'ok',nativeSessionId:'agy'}
+ })
+ await upload(hub,'draft.txt','hidden')
+ const f=await (await upload(hub,'visible.md','shared')).json()
+ await post('message:send',{text:'@反重力 hello',attachmentIds:[f.id]})
+ await hub.idle()
+ assert.deepEqual(contents,[f.id+'-visible.md'])
+ assert.equal(mode&0o222,0)
+ assert.equal(fs.existsSync(view),false)
+ assert.equal(await (await local(hub,f.url)).text(),'shared')
+})
+test('stdio handshake, source filter and busy error',async t=>{
+ const mock=`
+ const lines=require('node:readline').createInterface({input:process.stdin})
+ let initialized=false
+ lines.on('line',line=>{
+   const {id,method,params}=JSON.parse(line)
+   if(method==='initialized'){initialized=true;return}
+   if(method==='initialize')console.log(JSON.stringify({id,result:{}}))
+   else if(initialized&&method==='thread/list'&&params.sourceKinds[0]==='vscode')
+     console.log(JSON.stringify({id,result:{data:[{source:'vscode',id:'one',name:'sample',preview:'hidden'}]}}))
+   else console.log(JSON.stringify({id,error:{message:'writer locked'}}))
+ })`
+ const rpc=connection({exe:process.execPath,prefix:['-e',mock,'--']},root)
+ t.after(()=>rpc.close())
+ const client=desktop(rpc)
+ assert.deepEqual(await client.list(),[{id:'one',name:'sample'}])
+ await assert.rejects(client.resume({cwd:root},'one'),{code:'CODEX_LOCK'})
+})
+
+import {storageStats,pruneAttachments} from './attachments.mjs'
+test('attachment auto-retention, size-cap LRU pruning, /api/storage and manual prune keep chat safe',async t=>{
+ const {hub,post,dir,channel}=await fixture(t,async()=>({kind:'answer',text:'ok',nativeSessionId:'s1'}))
+ const f1=await (await upload(hub,'old.txt','A'.repeat(200))).json()
+ const f2=await (await upload(hub,'mid.txt','B'.repeat(200))).json()
+ const f3=await (await upload(hub,'new.txt','C'.repeat(200))).json()
+ await post('message:send',{mode:'manual',text:'@Codex check',attachmentIds:[f1.id,f2.id,f3.id]})
+ await hub.idle()
+ const s1=await (await local(hub,'/api/storage','')).json()
+ assert.equal(s1.fileCount,3)
+ assert.equal(s1.totalBytes,600)
+ assert.equal(s1.retentionDays,14)
+ assert.equal(s1.maxStorageMB,500)
+ const ch=await channel()
+ ch.files=[{...f1,createdAt:Date.now()-20*86400000},{...f2,createdAt:Date.now()-2*86400000},{...f3,createdAt:Date.now()}]
+ const p1=pruneAttachments(dir,[ch],{maxAgeDays:14,maxTotalBytes:300})
+ assert.equal(p1.removedCount,2)
+ assert.equal(p1.fileCount,1)
+ assert.equal(p1.totalBytes,200)
+ assert.equal(ch.messages[0].attachments[0].cleaned,true)
+ assert.equal(ch.messages[0].attachments[1].cleaned,true)
+ assert.ok(!ch.messages[0].attachments[2].cleaned)
+ await post('attachments:prune',{mode:'all'})
+ const s2=await (await local(hub,'/api/storage','')).json()
+ assert.equal(s2.fileCount,0)
+ assert.equal(s2.totalBytes,0)
+ assert.equal((await channel()).messages[0].attachments.every(a=>a.cleaned),true)
+ await post('message:send',{mode:'manual',text:'@Codex follow-up after clean'})
+ await hub.idle()
 })
