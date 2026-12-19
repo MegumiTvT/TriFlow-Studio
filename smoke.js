@@ -1,0 +1,46 @@
+(async()=>{
+ const wait=ms=>new Promise(r=>setTimeout(r,ms))
+ const verify=(v,label)=>{if(!v)throw Error(label)}
+ const until=async(fn,label)=>{for(let i=0;i<40;i++){if(fn())return;await wait(50)}throw Error(label)}
+ try{
+ verify(all('.blob').length===5&&all('.glass-island').length===3,'glass')
+ verify(getComputedStyle(document.querySelector('.glass-island')).backdropFilter.includes('26px'),'blur')
+ for(const [i,name] of ['light','dark','system'].entries()){
+   all('.theme-btn')[i].click()
+   await until(()=>state.theme===name,'theme '+name)
+ }
+ switchChannel('triflow');await until(()=>current.id==='triflow','reset');all('.seg-btn')[1].click();all('.artifact-card')[0].click()
+ verify($('modalBody').textContent.includes('DOCTYPE'),'preview');closeModal()
+ addChannel();$('editor').elements.name.value='联调验收';$('editor').requestSubmit()
+ await until(()=>current.name==='联调验收'&&!current.messages.length,'new channel')
+ all('.mode-btn')[2].click()
+ await until(()=>current.mode==='discuss_only','discuss')
+ input.value='@Codex <img src=x> 本地讨论';sendMessage()
+ await until(()=>all('.mention').length===1,'mention')
+ verify(!document.querySelector('.msg-text img'),'escape')
+ all('.seg-btn')[0].click();$('newTaskInput').value='验证桌面工作台';addTask()
+ await until(()=>all('.task-checkbox').length,'task')
+ all('.task-checkbox')[0].click()
+ await until(()=>current.tasks[0].done,'task done')
+ all('.seg-btn')[2].click()
+ await retest()
+ await wait(650)
+ verify(all('.bridge-card').length===3,'bridges')
+ document.querySelector('[title="系统设置"]').click()
+ verify(all('[data-section=agy] .group-option').length>=4&&all('[data-section=agy] .group-option').length<=12,'Agy grouped families')
+ verify(all('[data-section=agy] .effort-pill').length>=6,'Agy effort pills')
+ verify(all('[data-section=codex] .group-option').length>=5,'Codex models')
+ verify(all('[data-section=codex] [data-codex-effort]').length===5,'Codex effort pills')
+ verify(all('[data-section=dsh] .group-option').length>=1,'DSH groups')
+ verify(document.querySelector('.tray-pill span:last-child').textContent.includes('/3 在线'),'3 agents status')
+ all('[data-section=agy] .effort-pill')[0].click()
+ all('[data-section=codex] [data-codex-effort="high"]').forEach(b=>b.click())
+ all('[data-section=dsh] .group-option')[0].click()
+ verify(!$('modalBody').querySelector('select'),'radio')
+ all('.settings-tabs button')[1].click()
+ verify(document.querySelector('.preferences')&&all('.ws-row').length===3,'general & 3 workspaces')
+ closeModal()
+ await wait(2100)
+ window.testResult='PASS glass themes preview channel discuss mention escape task bridges settings Gemini Kato radio general 3/3'
+ }catch(e){window.testResult='FAIL '+e.message}
+})()

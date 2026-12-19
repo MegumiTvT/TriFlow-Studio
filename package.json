@@ -1,0 +1,1 @@
+{"name":"triflow-studio","private":true,"type":"module","scripts":{"test":"node --test tests.mjs","start":"TriFlow.exe"},"dependencies":{"ws":"^8.23.4"}}

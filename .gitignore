@@ -1,0 +1,15 @@
+node_modules/
+data/
+runtime/
+.webview2-sdk/
+TriFlow.exe
+*.dll
+*.zip
+phase*_prompt.txt
+phase*_report.md
+phase*_stdout_report.md
+phase3_orca_gemini_research.md
+live.mjs
+verify-live.mjs
+phase3-live.mjs
+launch-with-antigravity.ps1

@@ -1,0 +1,1939 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme-mode="system">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TriFlow Studio — Liquid Glass 液态玻璃协同工作台</title>
+<style>
+  :root {
+    --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* =========================================================
+     LIGHT LIQUID GLASS (冰晶通透 · 真实折射)
+     ========================================================= */
+  :root,
+  html[data-resolved-theme="light"] {
+    --bg-base: #DCE9FA;
+    --mesh-1: #7DD3FC;
+    --mesh-2: #C4B5FD;
+    --mesh-3: #6EE7B7;
+    --mesh-4: #FDE68A;
+    --mesh-5: #93C5FD;
+
+    /* High clarity, low milkiness -> true liquid glass */
+    --glass-panel: linear-gradient(155deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.22) 55%, rgba(255, 255, 255, 0.34) 100%);
+    --glass-card: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.26) 100%);
+    --glass-card-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.42) 100%);
+    --glass-pill: linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.28) 100%);
+    --glass-pill-active: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.68) 100%);
+    --glass-input: linear-gradient(160deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.30) 100%);
+    --glass-modal: linear-gradient(155deg, rgba(255, 255, 255, 0.78) 0%, rgba(248, 252, 255, 0.56) 100%);
+
+    /* Optical rim refraction gradients */
+    --rim-gradient: linear-gradient(135deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(255, 255, 255, 0.35) 28%,
+      rgba(255, 255, 255, 0.08) 54%,
+      rgba(255, 255, 255, 0.58) 85%,
+      rgba(255, 255, 255, 0.92) 100%
+    );
+    --rim-subtle: rgba(255, 255, 255, 0.52);
+    --divider: rgba(15, 23, 42, 0.08);
+    --inner-glint: inset 0 1.5px 1px rgba(255, 255, 255, 0.85), inset 0 -1.5px 3px rgba(30, 64, 175, 0.06);
+    --inner-lens: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -2px 6px rgba(15, 23, 42, 0.05);
+
+    --shadow-panel: 0 20px 50px rgba(30, 58, 138, 0.12), 0 4px 14px rgba(15, 23, 42, 0.05);
+    --shadow-card: 0 8px 24px rgba(30, 58, 138, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+    --shadow-pill: 0 4px 14px rgba(30, 58, 138, 0.10);
+
+    --caustic-spot: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.55), transparent 65%);
+    --text-primary: #0B1324;
+    --text-secondary: #334155;
+    --text-muted: #5B6B82;
+
+    --agy: #1D4ED8;
+    --agy-soft: rgba(37, 99, 235, 0.14);
+    --agy-border: rgba(37, 99, 235, 0.30);
+
+    --gemini: #0284C7;
+    --gemini-soft: rgba(2, 132, 199, 0.14);
+    --gemini-border: rgba(2, 132, 199, 0.30);
+
+    --codex: #047857;
+    --codex-soft: rgba(5, 150, 105, 0.14);
+    --codex-border: rgba(5, 150, 105, 0.30);
+
+    --dsh: #6D28D9;
+    --dsh-soft: rgba(124, 58, 237, 0.14);
+    --dsh-border: rgba(124, 58, 237, 0.30);
+
+    --owner-bg: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);
+    --owner-fg: #FFFFFF;
+    --owner-soft: rgba(15, 23, 42, 0.09);
+
+    --btn-primary-bg: linear-gradient(180deg, rgba(24, 34, 56, 0.92) 0%, rgba(11, 19, 36, 0.96) 100%);
+    --btn-primary-fg: #FFFFFF;
+    --code-bg: rgba(255, 255, 255, 0.48);
+    --code-fg: #0F172A;
+    --scroll-thumb: rgba(15, 23, 42, 0.22);
+    --backdrop-dim: rgba(15, 23, 42, 0.20);
+  }
+
+  /* =========================================================
+     DARK LIQUID GLASS (深邃曜石 · 极光折射)
+     ========================================================= */
+  html[data-resolved-theme="dark"] {
+    --bg-base: #050814;
+    --mesh-1: #2563EB;
+    --mesh-2: #7C3AED;
+    --mesh-3: #059669;
+    --mesh-4: #0284C7;
+    --mesh-5: #4F46E5;
+
+    --glass-panel: linear-gradient(155deg, rgba(255, 255, 255, 0.11) 0%, rgba(16, 24, 48, 0.34) 55%, rgba(255, 255, 255, 0.06) 100%);
+    --glass-card: linear-gradient(145deg, rgba(255, 255, 255, 0.13) 0%, rgba(20, 30, 56, 0.36) 100%);
+    --glass-card-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.20) 0%, rgba(30, 44, 78, 0.46) 100%);
+    --glass-pill: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%);
+    --glass-pill-active: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.14) 100%);
+    --glass-input: linear-gradient(160deg, rgba(255, 255, 255, 0.12) 0%, rgba(12, 18, 36, 0.45) 100%);
+    --glass-modal: linear-gradient(155deg, rgba(26, 36, 64, 0.78) 0%, rgba(12, 18, 34, 0.84) 100%);
+
+    --rim-gradient: linear-gradient(135deg,
+      rgba(255, 255, 255, 0.48) 0%,
+      rgba(147, 197, 253, 0.16) 28%,
+      rgba(255, 255, 255, 0.03) 55%,
+      rgba(167, 139, 250, 0.24) 85%,
+      rgba(255, 255, 255, 0.36) 100%
+    );
+    --rim-subtle: rgba(255, 255, 255, 0.18);
+    --divider: rgba(255, 255, 255, 0.10);
+    --inner-glint: inset 0 1.5px 1px rgba(255, 255, 255, 0.28), inset 0 -1.5px 4px rgba(0, 0, 0, 0.35);
+    --inner-lens: inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 -2px 8px rgba(0, 0, 0, 0.38);
+
+    --shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.52), 0 4px 16px rgba(0, 0, 0, 0.30);
+    --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.20);
+    --shadow-pill: 0 6px 18px rgba(0, 0, 0, 0.32);
+
+    --caustic-spot: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(186, 230, 253, 0.18), transparent 65%);
+    --text-primary: #F8FAFC;
+    --text-secondary: #CBD5E1;
+    --text-muted: #94A3B8;
+
+    --agy: #7DD3FC;
+    --agy-soft: rgba(56, 189, 248, 0.20);
+    --agy-border: rgba(125, 211, 252, 0.38);
+
+    --gemini: #38BDF8;
+    --gemini-soft: rgba(14, 165, 233, 0.22);
+    --gemini-border: rgba(56, 189, 248, 0.42);
+
+    --codex: #6EE7B7;
+    --codex-soft: rgba(16, 185, 129, 0.20);
+    --codex-border: rgba(110, 231, 183, 0.38);
+
+    --dsh: #C4B5FD;
+    --dsh-soft: rgba(139, 92, 246, 0.22);
+    --dsh-border: rgba(196, 181, 253, 0.38);
+
+    --owner-bg: linear-gradient(135deg, #F8FAFC 0%, #CBD5E1 100%);
+    --owner-fg: #0F172A;
+    --owner-soft: rgba(255, 255, 255, 0.14);
+
+    --btn-primary-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(226, 232, 240, 0.88) 100%);
+    --btn-primary-fg: #090D16;
+    --code-bg: rgba(5, 10, 24, 0.50);
+    --code-fg: #E2E8F0;
+    --scroll-thumb: rgba(255, 255, 255, 0.22);
+    --backdrop-dim: rgba(2, 6, 20, 0.58);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    color: var(--text-primary);
+    background: var(--bg-base);
+    -webkit-font-smoothing: antialiased;
+    font-size: 13.5px;
+    line-height: 1.55;
+    transition: background-color 0.4s ease, color 0.3s ease;
+  }
+
+  /* =========================================================
+     FLOWING LIQUID MESH CANVAS (Directly visible through glass!)
+     ========================================================= */
+  .liquid-world {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .blob {
+    position: absolute;
+    border-radius: 42% 58% 62% 38% / 46% 42% 58% 54%;
+    filter: blur(52px);
+    opacity: 0.78;
+    will-change: transform;
+    transition: background 0.5s ease;
+  }
+
+  .blob-1 {
+    width: 62vw; height: 62vw; max-width: 760px; max-height: 760px;
+    top: -18%; left: -12%;
+    background: radial-gradient(circle at 35% 35%, var(--mesh-1), transparent 72%);
+    animation: driftA 16s ease-in-out infinite alternate;
+  }
+
+  .blob-2 {
+    width: 58vw; height: 58vw; max-width: 700px; max-height: 700px;
+    bottom: -22%; right: -10%;
+    background: radial-gradient(circle at 55% 55%, var(--mesh-2), transparent 70%);
+    animation: driftB 19s ease-in-out infinite alternate;
+  }
+
+  .blob-3 {
+    width: 44vw; height: 44vw; max-width: 560px; max-height: 560px;
+    top: 28%; left: 32%;
+    background: radial-gradient(circle at 50% 50%, var(--mesh-3), transparent 70%);
+    animation: driftC 14s ease-in-out infinite alternate;
+  }
+
+  .blob-4 {
+    width: 38vw; height: 38vw; max-width: 480px; max-height: 480px;
+    top: -8%; right: 16%;
+    background: radial-gradient(circle at 50% 50%, var(--mesh-4), transparent 70%);
+    animation: driftA 21s ease-in-out infinite alternate-reverse;
+  }
+
+  .blob-5 {
+    width: 40vw; height: 40vw; max-width: 520px; max-height: 520px;
+    bottom: 6%; left: 14%;
+    background: radial-gradient(circle at 50% 50%, var(--mesh-5), transparent 72%);
+    animation: driftB 17s ease-in-out infinite alternate-reverse;
+  }
+
+  /* Subtle caustic grid lines that bend visually behind glass */
+  .liquid-ribbons {
+    position: absolute;
+    inset: -10%;
+    background:
+      radial-gradient(ellipse 60% 35% at 25% 20%, rgba(255,255,255,0.28), transparent 65%),
+      radial-gradient(ellipse 50% 30% at 78% 76%, rgba(255,255,255,0.20), transparent 65%);
+    transform: rotate(-8deg);
+  }
+
+  @keyframes driftA {
+    0% { transform: translate(0, 0) rotate(0deg) scale(1); }
+    100% { transform: translate(55px, 38px) rotate(14deg) scale(1.1); }
+  }
+  @keyframes driftB {
+    0% { transform: translate(0, 0) rotate(0deg) scale(1.04); }
+    100% { transform: translate(-48px, -36px) rotate(-12deg) scale(0.96); }
+  }
+  @keyframes driftC {
+    0% { transform: translate(-24px, 18px) scale(0.95); }
+    100% { transform: translate(42px, -30px) scale(1.12); }
+  }
+
+  /* =========================================================
+     TRUE LIQUID GLASS SURFACE MIXIN (Optical Rim + Specular + Caustic)
+     ========================================================= */
+  .liquid-glass {
+    position: relative;
+    background: var(--glass-panel);
+    backdrop-filter: blur(26px) saturate(215%) contrast(1.04);
+    -webkit-backdrop-filter: blur(26px) saturate(215%) contrast(1.04);
+    box-shadow: var(--inner-glint), var(--shadow-panel);
+    isolation: isolate;
+  }
+
+  /* 45-deg optical refractive glass edge */
+  .liquid-glass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1.25px;
+    background: var(--rim-gradient);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  /* Interactive cursor-following caustic highlight */
+  .liquid-glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--caustic-spot);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .liquid-glass:hover::after {
+    opacity: 1;
+  }
+
+  /* Desktop Shell — TRANSPARENT so liquid flows between floating glass islands! */
+  .desktop-shell {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+    padding: 12px;
+    gap: 12px;
+    background: transparent;
+  }
+
+  /* Floating Liquid Glass Titlebar */
+  .titlebar {
+    height: 52px;
+    min-height: 52px;
+    border-radius: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px 0 16px;
+    user-select: none;
+    gap: 12px;
+  }
+
+  .titlebar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    position: relative;
+    z-index: 4;
+  }
+
+  .app-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #38BDF8 0%, #818CF8 52%, #34D399 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+    font-weight: 800;
+    font-size: 11.5px;
+    box-shadow: 0 6px 16px rgba(56, 189, 248, 0.35), inset 0 1.5px 1px rgba(255,255,255,0.7);
+  }
+
+  .app-name {
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: -0.02em;
+  }
+
+  .glass-badge {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    background: var(--glass-pill);
+    border: 1px solid var(--rim-subtle);
+    box-shadow: var(--inner-lens);
+    padding: 2px 9px;
+    border-radius: 999px;
+  }
+
+  .titlebar-center {
+    position: relative;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--glass-pill);
+    border: 1px solid var(--rim-subtle);
+    box-shadow: var(--inner-lens), var(--shadow-pill);
+    border-radius: 999px;
+    padding: 5px 15px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: transform 0.25s var(--spring), background 0.2s;
+  }
+
+  .titlebar-center:hover {
+    background: var(--glass-pill-active);
+    transform: scale(1.02);
+  }
+
+  .kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    background: var(--owner-soft);
+    border-radius: 6px;
+    padding: 1px 6px;
+  }
+
+  .titlebar-right {
+    position: relative;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Sliding Liquid Pill Theme Switcher */
+  .theme-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    background: var(--glass-pill);
+    border: 1px solid var(--rim-subtle);
+    box-shadow: var(--inner-lens);
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .theme-btn {
+    position: relative;
+    z-index: 1;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: color 0.2s, transform 0.25s var(--spring), background 0.22s, box-shadow 0.22s;
+  }
+
+  .theme-btn:active { transform: scale(0.94); }
+
+  .theme-btn.active {
+    background: var(--glass-pill-active);
+    color: var(--text-primary);
+    box-shadow: var(--inner-lens), 0 3px 10px rgba(0, 0, 0, 0.10);
+  }
+
+  .tray-pill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: var(--glass-pill);
+    border: 1px solid var(--rim-subtle);
+    box-shadow: var(--inner-lens);
+  }
+
+  .dot-live {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10B981;
+    box-shadow: 0 0 10px #10B981;
+  }
+
+  .win-controls {
+    display: flex;
+    gap: 4px;
+    margin-left: 4px;
+  }
+
+  .win-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s var(--spring);
+  }
+
+  .win-btn:hover {
+    background: var(--glass-pill-active);
+    border-color: var(--rim-subtle);
+    color: var(--text-primary);
+    transform: scale(1.06);
+  }
+
+  .win-btn.close:hover {
+    background: rgba(239, 68, 68, 0.88);
+    color: #FFFFFF;
+  }
+
+  /* 3-Column Floating Glass Islands */
+  .workspace {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    gap: 12px;
+  }
+
+  .glass-island {
+    border-radius: 24px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: width 0.28s var(--smooth), min-width 0.28s var(--smooth), opacity 0.22s ease;
+  }
+
+  /* Left Sidebar */
+  .sidebar-left {
+    width: 262px;
+    min-width: 262px;
+  }
+
+  .sidebar-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 12px;
+    position: relative;
+    z-index: 4;
+  }
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+
+  .icon-btn-glass {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid var(--rim-subtle);
+    background: var(--glass-pill);
+    box-shadow: var(--inner-lens);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.22s var(--spring);
+  }
+
+  .icon-btn-glass:hover {
+    background: var(--glass-pill-active);
+    color: var(--text-primary);
+    transform: scale(1.1);
+  }
+
+  .channel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 18px;
+  }
+
+  .channel-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    border-radius: 14px;
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    border: 1px solid transparent;
+    transition: all 0.22s var(--spring);
+  }
+
+  .channel-item:hover {
+    background: var(--glass-pill);
+    color: var(--text-primary);
+    transform: translateX(2px);
+  }
+
+  .channel-item.active {
+    background: var(--glass-pill-active);
+    color: var(--text-primary);
+    font-weight: 600;
+    border-color: var(--rim-subtle);
+    box-shadow: var(--inner-lens), var(--shadow-card);
+  }
+
+  .channel-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .channel-hash { color: var(--text-muted); }
+  .channel-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .unread-badge {
+    font-size: 11px;
+    font-weight: 700;
+    background: linear-gradient(135deg, #3B82F6, #6366F1);
+    color: #FFFFFF;
+    border-radius: 999px;
+    padding: 0 7px;
+    line-height: 18px;
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.35);
+  }
+
+  /* Agent Liquid Glass Droplet Cards */
+  .agent-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .glass-card {
+    position: relative;
+    background: var(--glass-card);
+    border: 1px solid var(--rim-subtle);
+    border-radius: 16px;
+    box-shadow: var(--inner-lens), var(--shadow-card);
+    backdrop-filter: blur(18px) saturate(190%);
+    -webkit-backdrop-filter: blur(18px) saturate(190%);
+    transition: transform 0.28s var(--spring), background 0.2s, box-shadow 0.2s;
+  }
+
+  .agent-card {
+    padding: 11px 12px;
+    cursor: pointer;
+  }
+
+  .agent-card:hover {
+    background: var(--glass-card-hover);
+    transform: translateY(-2px) scale(1.015);
+  }
+
+  .agent-card:active {
+    transform: scale(0.985);
+  }
+
+  .agent-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+
+  .agent-id {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .agent-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+    box-shadow: var(--inner-lens);
+  }
+
+  .agent-avatar.agy { background: var(--agy-soft); color: var(--agy); border: 1px solid var(--agy-border); }
+  .agent-avatar.gemini { background: var(--gemini-soft); color: var(--gemini); border: 1px solid var(--gemini-border); }
+  .agent-avatar.codex { background: var(--codex-soft); color: var(--codex); border: 1px solid var(--codex-border); }
+  .agent-avatar.dsh { background: var(--dsh-soft); color: var(--dsh); border: 1px solid var(--dsh-border); }
+  .agent-avatar.owner { background: var(--owner-bg); color: var(--owner-fg); }
+
+  .agent-title { font-size: 12.5px; font-weight: 650; line-height: 1.2; }
+  .agent-role { font-size: 11px; color: var(--text-muted); }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  .status-pill.working { background: var(--agy-soft); color: var(--agy); }
+  .status-pill.reviewing { background: var(--dsh-soft); color: var(--dsh); }
+  .status-pill.idle { background: var(--codex-soft); color: var(--codex); }
+
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; }
+  .status-dot.working { background: var(--agy); box-shadow: 0 0 8px var(--agy); animation: pulse 1.5s infinite; }
+  .status-dot.reviewing { background: var(--dsh); box-shadow: 0 0 8px var(--dsh); animation: pulse 1.5s infinite; }
+  .status-dot.idle { background: var(--codex); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.8); }
+  }
+
+  .agent-activity {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sidebar-footer {
+    position: relative;
+    z-index: 4;
+    border-top: 1px solid var(--divider);
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .user-mini { display: flex; align-items: center; gap: 9px; }
+  .user-mini-name { font-size: 12.5px; font-weight: 650; }
+  .user-mini-sub { font-size: 11px; color: var(--text-muted); }
+
+  /* Center Chat Stage */
+  .chat-stage {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .chat-header {
+    position: relative;
+    z-index: 4;
+    height: 58px;
+    min-height: 58px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--divider);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .chat-header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .chat-title { font-size: 15px; font-weight: 700; letter-spacing: -0.015em; }
+  .chat-desc { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat-header-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  .mode-switch {
+    display: inline-flex;
+    background: var(--glass-pill);
+    border: 1px solid var(--rim-subtle);
+    box-shadow: var(--inner-lens);
+    border-radius: 999px;
+    padding: 3px;
+  }
+
+  .mode-btn {
+    border: none;
+    background: transparent;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.22s var(--spring);
+  }
+
+  .mode-btn.active {
+    background: var(--glass-pill-active);
+    color: var(--text-primary);
+    box-shadow: var(--inner-lens), 0 3px 8px rgba(0, 0, 0, 0.08);
+  }
+
+  .btn-glass {
+    border: 1px solid var(--rim-subtle);
+    background: var(--glass-pill);
+    color: var(--text-primary);
+    box-shadow: var(--inner-lens), var(--shadow-pill);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.22s var(--spring);
+  }
+
+  .btn-glass:hover { background: var(--glass-pill-active); transform: translateY(-1px) scale(1.03); }
+  .btn-glass:active { transform: scale(0.95); }
+
+  /* Message Stream */
+  .message-stream {
+    position: relative;
+    z-index: 4;
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 22px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .day-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+
+  .day-divider::before, .day-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--divider);
+  }
+
+  .msg-row {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    animation: dropIn 0.34s var(--spring);
+  }
+
+  @keyframes dropIn {
+    from { opacity: 0; transform: translateY(10px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .msg-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .msg-body { flex: 1; min-width: 0; }
+  .msg-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .msg-sender { font-weight: 650; font-size: 13.5px; }
+
+  .msg-tag {
+    font-size: 10.5px;
+    font-weight: 650;
+    padding: 1px 8px;
+    border-radius: 999px;
+  }
+
+  .msg-tag.agy { background: var(--agy-soft); color: var(--agy); }
+  .msg-tag.gemini { background: var(--gemini-soft); color: var(--gemini); }
+  .msg-tag.codex { background: var(--codex-soft); color: var(--codex); }
+  .msg-tag.dsh { background: var(--dsh-soft); color: var(--dsh); }
+  .msg-tag.owner { background: var(--owner-soft); color: var(--text-secondary); }
+
+  .msg-time { font-size: 11.5px; color: var(--text-muted); }
+  .msg-text { font-size: 13.5px; line-height: 1.65; }
+
+  .mention {
+    display: inline-block;
+    font-weight: 650;
+    font-size: 12.5px;
+    padding: 0 7px;
+    border-radius: 999px;
+    margin: 0 1px;
+  }
+  .mention.agy { background: var(--agy-soft); color: var(--agy); }
+  .mention.gemini { background: var(--gemini-soft); color: var(--gemini); }
+  .mention.codex { background: var(--codex-soft); color: var(--codex); }
+  .mention.dsh { background: var(--dsh-soft); color: var(--dsh); }
+  .mention.all { background: var(--owner-soft); color: var(--text-primary); }
+
+  /* Rich Liquid Glass Cards inside Chat */
+  .rich-card {
+    margin-top: 10px;
+    max-width: 650px;
+    overflow: hidden;
+  }
+
+  .rich-card-header {
+    padding: 10px 15px;
+    border-bottom: 1px solid var(--divider);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+
+  .rich-card-body {
+    padding: 12px 15px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .step-list { display: flex; flex-direction: column; gap: 7px; }
+  .step-item { display: flex; align-items: center; gap: 8px; }
+  .step-check {
+    width: 18px; height: 18px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700;
+    background: var(--codex-soft); color: var(--codex);
+  }
+
+  .approval-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 11px;
+    border-top: 1px solid var(--divider);
+  }
+
+  .btn-primary {
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-fg);
+    border: none;
+    border-radius: 999px;
+    padding: 7px 16px;
+    font-size: 12px;
+    font-weight: 650;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    transition: transform 0.24s var(--spring), opacity 0.18s;
+  }
+
+  .btn-primary:hover { transform: translateY(-1px) scale(1.03); }
+  .btn-primary:active { transform: scale(0.95); }
+
+  .btn-outline {
+    background: var(--glass-pill);
+    color: var(--text-primary);
+    border: 1px solid var(--rim-subtle);
+    box-shadow: var(--inner-lens);
+    border-radius: 999px;
+    padding: 6px 15px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.22s var(--spring);
+  }
+
+  .btn-outline:hover { background: var(--glass-pill-active); transform: translateY(-1px); }
+
+  .code-snippet {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: var(--code-bg);
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    padding: 10px 12px;
+    color: var(--code-fg);
+    white-space: pre-wrap;
+  }
+
+  /* Floating Glass Composer */
+  .composer-wrap {
+    position: relative;
+    z-index: 5;
+    padding: 10px 18px 16px;
+  }
+
+  .mention-popover {
+    position: absolute;
+    bottom: 124px;
+    left: 20px;
+    width: 276px;
+    background: var(--glass-modal);
+    backdrop-filter: blur(32px) saturate(220%);
+    -webkit-backdrop-filter: blur(32px) saturate(220%);
+    border: 1px solid var(--rim-subtle);
+    border-radius: 18px;
+    box-shadow: var(--inner-glint), var(--shadow-panel);
+    padding: 6px;
+    display: none;
+    z-index: 20;
+  }
+
+  .mention-popover.open { display: block; animation: dropIn 0.22s var(--spring); }
+
+  .mention-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 11px;
+    border-radius: 11px;
+    cursor: pointer;
+    font-size: 12.5px;
+    transition: background 0.14s;
+  }
+
+  .mention-option:hover { background: var(--glass-pill-active); }
+
+  .composer-box {
+    border-radius: 20px;
+    background: var(--glass-input);
+    border: 1px solid var(--rim-subtle);
+    box-shadow: var(--inner-glint), var(--shadow-card);
+    backdrop-filter: blur(22px) saturate(200%);
+    -webkit-backdrop-filter: blur(22px) saturate(200%);
+    transition: box-shadow 0.22s, border-color 0.22s;
+  }
+
+  .composer-box:focus-within {
+    border-color: var(--agy-border);
+    box-shadow: var(--inner-glint), 0 0 0 3px var(--agy-soft), var(--shadow-card);
+  }
+
+  .composer-chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px 0;
+    flex-wrap: wrap;
+  }
+
+  .target-label { font-size: 11.5px; color: var(--text-muted); font-weight: 500; }
+
+  .chip {
+    border: 1px solid var(--rim-subtle);
+    background: var(--glass-pill);
+    color: var(--text-secondary);
+    border-radius: 999px;
+    padding: 3px 11px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.22s var(--spring);
+  }
+
+  .chip:hover { background: var(--glass-pill-active); transform: scale(1.04); }
+  .chip.active.agy { background: var(--agy-soft); color: var(--agy); border-color: var(--agy-border); }
+  .chip.active.gemini { background: var(--gemini-soft); color: var(--gemini); border-color: var(--gemini-border); }
+  .chip.active.codex { background: var(--codex-soft); color: var(--codex); border-color: var(--codex-border); }
+  .chip.active.dsh { background: var(--dsh-soft); color: var(--dsh); border-color: var(--dsh-border); }
+  .chip.active.all { background: var(--btn-primary-bg); color: var(--btn-primary-fg); border-color: transparent; }
+
+  .composer-input {
+    width: 100%;
+    border: none;
+    outline: none;
+    resize: none;
+    padding: 10px 14px;
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    color: var(--text-primary);
+    background: transparent;
+    min-height: 44px;
+    max-height: 120px;
+  }
+
+  .composer-input::placeholder { color: var(--text-muted); }
+
+  .composer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px 10px 14px;
+    border-top: 1px solid var(--divider);
+  }
+
+  .composer-hint { font-size: 11.5px; color: var(--text-muted); }
+
+  /* Right Inspector Island */
+  .sidebar-right {
+    width: 326px;
+    min-width: 326px;
+  }
+
+  .sidebar-right.collapsed {
+    width: 0;
+    min-width: 0;
+    opacity: 0;
+    margin-left: -12px;
+    pointer-events: none;
+  }
+
+  .right-header {
+    position: relative;
+    z-index: 4;
+    padding: 13px 14px;
+    border-bottom: 1px solid var(--divider);
+  }
+
+  .segmented {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--glass-pill);
+    border: 1px solid var(--rim-subtle);
+    box-shadow: var(--inner-lens);
+    border-radius: 999px;
+    padding: 3px;
+  }
+
+  .seg-btn {
+    border: none;
+    background: transparent;
+    padding: 6px 6px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.22s var(--spring);
+  }
+
+  .seg-btn.active {
+    background: var(--glass-pill-active);
+    color: var(--text-primary);
+    box-shadow: var(--inner-lens), 0 3px 10px rgba(0, 0, 0, 0.08);
+  }
+
+  .right-content {
+    position: relative;
+    z-index: 4;
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .task-group-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px;
+  }
+
+  .task-card {
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .task-top { display: flex; align-items: flex-start; gap: 8px; }
+  .task-checkbox { margin-top: 2px; width: 15px; height: 15px; accent-color: var(--agy); cursor: pointer; }
+  .task-title { font-size: 12.5px; font-weight: 550; line-height: 1.4; }
+  .task-title.done { text-decoration: line-through; color: var(--text-muted); }
+  .task-meta { display: flex; align-items: center; justify-content: space-between; padding-left: 23px; }
+
+  .progress-bar {
+    height: 5px;
+    background: var(--owner-soft);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-left: 23px;
+  }
+
+  .progress-fill { height: 100%; border-radius: 999px; }
+
+  .artifact-card {
+    padding: 11px 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+
+  .artifact-card:hover {
+    background: var(--glass-card-hover);
+    transform: translateY(-2px) scale(1.01);
+  }
+
+  .artifact-info { min-width: 0; }
+  .artifact-name { font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .artifact-sub { font-size: 11px; color: var(--text-muted); }
+
+  .bridge-card { padding: 12px 13px; }
+  .bridge-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+  .bridge-path {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    background: var(--code-bg);
+    border: 1px solid var(--divider);
+    padding: 5px 8px;
+    border-radius: 9px;
+    margin-top: 7px;
+    word-break: break-all;
+  }
+
+  .add-task-row { display: flex; gap: 6px; }
+  .add-task-input {
+    flex: 1;
+    border: 1px solid var(--rim-subtle);
+    border-radius: 999px;
+    padding: 7px 13px;
+    font-size: 12px;
+    outline: none;
+    background: var(--glass-input);
+    color: var(--text-primary);
+    box-shadow: var(--inner-lens);
+  }
+  .add-task-input::placeholder { color: var(--text-muted); }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--backdrop-dim);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+  }
+
+  .modal-backdrop.open { display: flex; }
+
+  .modal {
+    width: 460px;
+    max-width: 92vw;
+    border-radius: 24px;
+    background: var(--glass-modal);
+    overflow: hidden;
+    animation: dropIn 0.28s var(--spring);
+  }
+
+  .modal-head {
+    position: relative;
+    z-index: 4;
+    padding: 15px 18px;
+    border-bottom: 1px solid var(--divider);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 14px;
+  }
+
+  .modal-body {
+    position: relative;
+    z-index: 4;
+    padding: 16px 18px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.65;
+  }
+
+  .modal-body code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    background: var(--code-bg);
+    padding: 2px 7px;
+    border-radius: 6px;
+    color: var(--code-fg);
+  }
+
+  /* Floating Liquid Toast */
+  #toast {
+    position: fixed;
+    bottom: 26px;
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    background: var(--glass-modal);
+    color: var(--text-primary);
+    border: 1px solid var(--rim-subtle);
+    backdrop-filter: blur(28px) saturate(210%);
+    -webkit-backdrop-filter: blur(28px) saturate(210%);
+    padding: 9px 18px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: var(--inner-glint), var(--shadow-panel);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.24s, transform 0.28s var(--spring);
+    z-index: 60;
+  }
+
+  #toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 99px; }
+</style>
+</head>
+<body>
+<!-- Flowing Liquid Aurora World behind all glass islands -->
+<div class="liquid-world">
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+  <div class="blob blob-4"></div>
+  <div class="blob blob-5"></div>
+  <div class="liquid-ribbons"></div>
+</div>
+
+<div class="desktop-shell">
+  <!-- Floating Liquid Glass Titlebar -->
+  <header class="titlebar liquid-glass">
+    <div class="titlebar-left">
+      <div class="app-logo">TF</div>
+      <span class="app-name">TriFlow Studio</span>
+      <span class="glass-badge">Liquid Glass v0.3</span>
+    </div>
+
+    <div class="titlebar-center" onclick="openModal('快速命令面板', '支持全局搜索历史消息、快速切换工作频道，或直接向三方广播指令（快捷键 Ctrl + K）。')">
+      <span>搜索对话、任务或产物…</span>
+      <span class="kbd">Ctrl K</span>
+    </div>
+
+    <div class="titlebar-right">
+      <div class="theme-switch" role="group" aria-label="外观主题切换">
+        <button class="theme-btn" data-theme-choice="light" onclick="setThemeMode('light')">☀ 浅色</button>
+        <button class="theme-btn" data-theme-choice="dark" onclick="setThemeMode('dark')">☾ 深色</button>
+        <button class="theme-btn active" data-theme-choice="system" onclick="setThemeMode('system')">◐ 系统</button>
+      </div>
+
+      <div class="tray-pill" title="系统托盘常驻">
+        <span class="dot-live"></span>
+        <span>3/3 在线</span>
+      </div>
+
+      <div class="win-controls">
+        <button class="win-btn" title="最小化到托盘" onclick="showToast('已最小化至系统托盘')">─</button>
+        <button class="win-btn" title="最大化">□</button>
+        <button class="win-btn close" title="关闭">✕</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 3 Floating Crystal Liquid Glass Islands -->
+  <main class="workspace">
+    <!-- Left Island -->
+    <aside class="glass-island liquid-glass sidebar-left">
+      <div class="sidebar-scroll">
+        <div class="section-header">
+          <span>协作频道</span>
+          <button class="icon-btn-glass" title="新建频道" onclick="addChannel()">+</button>
+        </div>
+        <div class="channel-list" id="channelList"></div>
+
+        <div class="section-header" style="margin-top: 6px;">
+          <span>在线智能体</span>
+          <span style="font-weight: 500; text-transform: none;">实时</span>
+        </div>
+        <div class="agent-list" id="agentList"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="user-mini">
+          <div class="agent-avatar owner">你</div>
+          <div>
+            <div class="user-mini-name">产品负责人</div>
+            <div class="user-mini-sub">愿景拍板 · 总控</div>
+          </div>
+        </div>
+        <button class="icon-btn-glass" title="系统设置" onclick="openModal('桌面端设置（规划中）', '这里将配置：Windows 11 原生透明窗口与液态玻璃折射强度、开机自启、关闭最小化到托盘、三方工作区路径和自动接力上限。')">⚙</button>
+      </div>
+    </aside>
+
+    <!-- Center Island -->
+    <section class="glass-island liquid-glass chat-stage">
+      <div class="chat-header">
+        <div class="chat-header-left">
+          <span class="chat-title" id="currentChannelTitle"># 三方协同应用研发</span>
+          <span class="chat-desc" id="currentChannelDesc">反重力负责 UI · Codex 负责后端与桌面壳 · DSH 负责审查</span>
+        </div>
+        <div class="chat-header-right">
+          <div class="mode-switch">
+            <button class="mode-btn active" onclick="setMode(this, '自动接力')">自动接力</button>
+            <button class="mode-btn" onclick="setMode(this, '人工点名')">人工点名</button>
+            <button class="mode-btn" onclick="setMode(this, '仅讨论')">仅讨论</button>
+          </div>
+          <button class="btn-glass" onclick="toggleRightPanel()">看板 ◫</button>
+        </div>
+      </div>
+
+      <div class="message-stream" id="messageStream"></div>
+
+      <div class="composer-wrap">
+        <div class="mention-popover" id="mentionPopover">
+          <div class="mention-option" onclick="insertMention('@反重力 ')">
+            <span><strong>@反重力</strong> · UI 与产品设计</span>
+            <span class="msg-tag agy">AGY</span>
+          </div>
+          <div class="mention-option" onclick="insertMention('@Codex ')">
+            <span><strong>@Codex</strong> · 架构与底层开发</span>
+            <span class="msg-tag codex">CDX</span>
+          </div>
+          <div class="mention-option" onclick="insertMention('@DeepSeek Harness ')">
+            <span><strong>@DeepSeek Harness</strong> · 推理与审查</span>
+            <span class="msg-tag dsh">DSH</span>
+          </div>
+          <div class="mention-option" onclick="insertMention('@所有人 ')">
+            <span><strong>@所有人</strong> · 发起全员会商</span>
+            <span class="msg-tag owner">ALL</span>
+          </div>
+        </div>
+
+        <div class="composer-box">
+          <div class="composer-chips">
+            <span class="target-label">发给：</span>
+            <button class="chip active all" data-target="all" onclick="selectTarget(this)">所有人</button>
+            <button class="chip agy" data-target="agy" onclick="selectTarget(this)">@反重力</button>
+            <button class="chip codex" data-target="codex" onclick="selectTarget(this)">@Codex</button>
+            <button class="chip dsh" data-target="dsh" onclick="selectTarget(this)">@DeepSeek</button>
+          </div>
+          <textarea
+            id="composerInput"
+            class="composer-input"
+            placeholder="输入你的想法，按 @ 点名某个 AI，回车发送（Shift+Enter 换行）…"
+            rows="2"
+          ></textarea>
+          <div class="composer-footer">
+            <span class="composer-hint">把鼠标滑过玻璃面板试试——带实时水波折射高光，右上角随时切浅/深/系统</span>
+            <button class="btn-primary" onclick="sendMessage()">发送 ↵</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Island -->
+    <aside class="glass-island liquid-glass sidebar-right" id="rightPanel">
+      <div class="right-header">
+        <div class="segmented">
+          <button class="seg-btn active" onclick="switchRightTab(this, 'tasks')">任务看板</button>
+          <button class="seg-btn" onclick="switchRightTab(this, 'artifacts')">共享产物</button>
+          <button class="seg-btn" onclick="switchRightTab(this, 'bridges')">连接状态</button>
+        </div>
+      </div>
+      <div class="right-content" id="rightContent"></div>
+    </aside>
+  </main>
+</div>
+
+<!-- Modal -->
+<div class="modal-backdrop" id="modalBackdrop" onclick="closeModal()">
+  <div class="modal liquid-glass" onclick="event.stopPropagation()">
+    <div class="modal-head">
+      <span id="modalTitle">详情</span>
+      <button class="icon-btn-glass" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  // Cursor-following optical caustic highlight on every liquid-glass surface
+  document.addEventListener('pointermove', (e) => {
+    document.querySelectorAll('.liquid-glass').forEach(el => {
+      const rect = el.getBoundingClientRect();
+      el.style.setProperty('--mx', (e.clientX - rect.left) + 'px');
+      el.style.setProperty('--my', (e.clientY - rect.top) + 'px');
+    });
+  });
+
+  // Theme Engine: Light / Dark / System
+  const mediaDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+  function applyTheme(mode, silent = false) {
+    const resolved = mode === 'system' ? (mediaDark.matches ? 'dark' : 'light') : mode;
+    document.documentElement.setAttribute('data-theme-mode', mode);
+    document.documentElement.setAttribute('data-resolved-theme', resolved);
+    localStorage.setItem('triflow_theme_mode', mode);
+
+    document.querySelectorAll('.theme-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.themeChoice === mode);
+    });
+
+    if (!silent) {
+      const labels = {
+        light: '☀ 冰晶浅色液态玻璃',
+        dark: '☾ 深邃曜石液态玻璃',
+        system: `◐ 跟随系统（当前：${resolved === 'dark' ? '深色' : '浅色'}）`
+      };
+      showToast(labels[mode]);
+    }
+  }
+
+  function setThemeMode(mode) { applyTheme(mode, false); }
+
+  mediaDark.addEventListener('change', () => {
+    const saved = localStorage.getItem('triflow_theme_mode') || 'system';
+    if (saved === 'system') applyTheme('system', true);
+  });
+
+  applyTheme(localStorage.getItem('triflow_theme_mode') || 'system', true);
+
+  // Interactive App State
+  const state = {
+    currentChannel: 'triflow',
+    rightTab: 'tasks',
+    selectedTarget: 'all',
+    mode: '自动接力',
+    channels: [
+      { id: 'triflow', name: '三方协同应用研发', desc: '反重力负责 UI · Codex 负责后端与桌面壳 · DSH 负责审查', unread: 0 },
+      { id: 'daily', name: '日常头脑风暴', desc: '随便聊聊新点子，三方自由接话', unread: 2 },
+      { id: 'ops', name: '系统日志与告警', desc: '三方通道健康监控与自动压缩记录', unread: 0 }
+    ],
+    agents: [
+      { id: 'agy', short: 'AG', name: '反重力 Antigravity', role: 'UI 设计 · 产品把关', status: 'idle', statusText: '待命中', activity: '已重做真正通透折射版 Liquid Glass v0.3', dir: 'data\\workspaces\\agy', protocol: 'agy CLI · stream-json' },
+      { id: 'codex', short: 'CX', name: 'Codex', role: '底层架构 · 桌面壳开发', status: 'working', statusText: '编码中', activity: '正在设计本地消息总线与三方适配器…', dir: 'data\\workspaces\\codex', protocol: 'Codex CLI · exec JSONL' },
+      { id: 'dsh', short: 'DS', name: 'DeepSeek Harness', role: '深度推理 · 质量审查', status: 'reviewing', statusText: '审查中', activity: '正在检查多智能体接力防死循环策略', dir: 'data\\workspaces\\dsh', protocol: 'DeepSeek Harness / OpenAI API' }
+    ],
+    messages: {
+      triflow: [
+        {
+          sender: 'owner', name: '你（产品负责人）', tag: '总控', time: '15:09',
+          text: '上一版不够“液态”，我要真正通透、有光影折射和流动感的液态玻璃，而且深色/浅色/跟随系统都能丝滑切换。'
+        },
+        {
+          sender: 'agy', name: '反重力 Antigravity', tag: 'UI 设计', time: '15:11',
+          text: '你说得太对了，上一版外面糊了一层厚白膜，把液态通透感全挡住了！这版 v0.3 彻底重做：拿掉遮挡底膜，让流动极光在悬浮水晶玻璃岛之间直接透出来，加上 **45° 光学折射描边 + 鼠标跟随水波高光 + 水滴弹性微交互**。',
+          card: {
+            title: '💧 True Liquid Glass v0.3 · 升级清单',
+            badge: '待你拍板',
+            type: 'approval',
+            items: [
+              { text: '高通透悬浮水晶岛 + 流动极光底布（缝隙和玻璃内清晰折射）' },
+              { text: '45° 光学折射边缘高光 + 鼠标滑过实时水波光斑' },
+              { text: '水滴果冻弹性按钮 + 浅色 / 深色 / 跟随系统无缝切换' }
+            ]
+          }
+        },
+        {
+          sender: 'codex', name: 'Codex', tag: '架构与工程', time: '15:12',
+          text: '这版通透感一下就出来了！打包 Windows 桌面端时我可以直接复用整套样式，并把本地三方桥接服务挂上去：',
+          card: {
+            title: '⚙️ 本地三方消息总线方案',
+            badge: '待开工',
+            type: 'code',
+            code: `Hub (localhost:38420 · WebSocket)\n ├─ AntigravityAdapter  -> Conversations HTTP API\n ├─ CodexAdapter        -> codex queue + rollout JSONL tail\n └─ DeepSeekAdapter     -> dsh CLI worker + .dsh-ops state`
+          }
+        }
+      ],
+      daily: [
+        { sender: 'owner', name: '你（产品负责人）', tag: '总控', time: '昨天 21:10', text: '以后做新工具，我就直接在这儿丢一句话，你们仨先自己碰个头把方案对齐，再给我看 A/B 选项。' },
+        { sender: 'agy', name: '反重力 Antigravity', tag: 'UI 设计', time: '昨天 21:11', text: '这波真正的液态玻璃一换上，每天打开都心情舒畅。' }
+      ],
+      ops: [
+        { sender: 'codex', name: 'Codex', tag: '系统监控', time: '14:55', text: '三方本地工作区检测通过：agy、codex、dsh 均已就绪。' }
+      ]
+    },
+    tasks: [
+      { id: 1, title: '验收 True Liquid Glass v0.3 通透折射效果', owner: 'agy', ownerName: '反重力', done: false, progress: 100 },
+      { id: 2, title: '搭建 Windows 桌面壳与本地 WebSocket 总线', owner: 'codex', ownerName: 'Codex', done: false, progress: 35 },
+      { id: 3, title: '接入 Antigravity / Codex / DSH 三方桥接', owner: 'codex', ownerName: 'Codex', done: false, progress: 15 },
+      { id: 4, title: '制定自动接力防死循环与上下文摘要规则', owner: 'dsh', ownerName: 'DSH', done: false, progress: 50 },
+      { id: 5, title: '定义液态玻璃双主题 Token 与前后端事件契约', owner: 'agy', ownerName: '反重力', done: true, progress: 100 }
+    ],
+    artifacts: [
+      { name: 'ui-prototype.html', sub: '反重力 · 刚刚更新 · True Liquid Glass v0.3', desc: '高通透悬浮水晶岛 + 光学折射描边 + 鼠标跟随水波高光 + 浅/深/系统三态切换。' },
+      { name: 'UI_DESIGN_SPEC.md', sub: '反重力 · 刚刚更新 · 设计与接口契约', desc: '给 Codex 的液态玻璃设计令牌与本地通信事件规范。' },
+      { name: 'hub-architecture.draft.md', sub: 'Codex · 待生成 · 后端架构设计', desc: '待派发给 Codex 后产出的本地桥接服务与 Windows 桌面打包方案。' }
+    ]
+  };
+
+  function renderChannels() {
+    document.getElementById('channelList').innerHTML = state.channels.map(ch => `
+      <div class="channel-item ${ch.id === state.currentChannel ? 'active' : ''}" onclick="switchChannel('${ch.id}')">
+        <div class="channel-left">
+          <span class="channel-hash">#</span>
+          <span class="channel-name">${ch.name}</span>
+        </div>
+        ${ch.unread ? `<span class="unread-badge">${ch.unread}</span>` : ''}
+      </div>
+    `).join('');
+  }
+
+  function renderAgents() {
+    document.getElementById('agentList').innerHTML = state.agents.map(a => `
+      <div class="glass-card agent-card" onclick="inspectAgent('${a.id}')">
+        <div class="agent-card-top">
+          <div class="agent-id">
+            <div class="agent-avatar ${a.id}">${a.short}</div>
+            <div>
+              <div class="agent-title">${a.name}</div>
+              <div class="agent-role">${a.role}</div>
+            </div>
+          </div>
+          <span class="status-pill ${a.status}">
+            <span class="status-dot ${a.status}"></span>
+            ${a.statusText}
+          </span>
+        </div>
+        <div class="agent-activity">${a.activity}</div>
+      </div>
+    `).join('');
+  }
+
+  function renderMessages() {
+    const stream = document.getElementById('messageStream');
+    const msgs = state.messages[state.currentChannel] || [];
+    const ch = state.channels.find(c => c.id === state.currentChannel);
+    document.getElementById('currentChannelTitle').textContent = '# ' + ch.name;
+    document.getElementById('currentChannelDesc').textContent = ch.desc;
+
+    let html = `<div class="day-divider">今天 · 协同模式：${state.mode}</div>`;
+    msgs.forEach((m, idx) => {
+      const avatarText = m.sender === 'owner' ? '你' : (m.sender === 'agy' ? 'AG' : m.sender === 'codex' ? 'CX' : 'DS');
+      let cardHtml = '';
+      if (m.card) {
+        if (m.card.type === 'approval') {
+          cardHtml = `
+            <div class="glass-card rich-card">
+              <div class="rich-card-header">
+                <span>${m.card.title}</span>
+                <span class="msg-tag agy">${m.card.badge}</span>
+              </div>
+              <div class="rich-card-body">
+                <div class="step-list">
+                  ${m.card.items.map(it => `
+                    <div class="step-item">
+                      <span class="step-check">✓</span>
+                      <span>${it.text}</span>
+                    </div>
+                  `).join('')}
+                </div>
+                <div class="approval-actions">
+                  <button class="btn-primary" onclick="approveCard(${idx}, true)">拍板通过，交给 Codex 开工</button>
+                  <button class="btn-outline" onclick="approveCard(${idx}, false)">继续微调</button>
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (m.card.type === 'code') {
+          cardHtml = `
+            <div class="glass-card rich-card">
+              <div class="rich-card-header">
+                <span>${m.card.title}</span>
+                <span class="msg-tag codex">${m.card.badge}</span>
+              </div>
+              <div class="rich-card-body">
+                <div class="code-snippet">${m.card.code}</div>
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      html += `
+        <div class="msg-row">
+          <div class="msg-avatar agent-avatar ${m.sender}">${avatarText}</div>
+          <div class="msg-body">
+            <div class="msg-meta">
+              <span class="msg-sender">${m.name}</span>
+              <span class="msg-tag ${m.sender}">${m.tag}</span>
+              <span class="msg-time">${m.time}</span>
+            </div>
+            <div class="msg-text">${m.text.replace(/\n/g, '<br>')}</div>
+            ${cardHtml}
+          </div>
+        </div>
+      `;
+    });
+
+    stream.innerHTML = html;
+    stream.scrollTop = stream.scrollHeight;
+  }
+
+  function renderRightPanel() {
+    const container = document.getElementById('rightContent');
+    if (state.rightTab === 'tasks') {
+      const pending = state.tasks.filter(t => !t.done);
+      const done = state.tasks.filter(t => t.done);
+      container.innerHTML = `
+        <div class="add-task-row">
+          <input id="newTaskInput" class="add-task-input" placeholder="新增协作任务…" onkeydown="if(event.key==='Enter') addTask()" />
+          <button class="btn-primary" onclick="addTask()">添加</button>
+        </div>
+        <div class="task-group-title"><span>进行中 / 待拍板</span><span>${pending.length}</span></div>
+        ${pending.map(t => `
+          <div class="glass-card task-card">
+            <div class="task-top">
+              <input type="checkbox" class="task-checkbox" onchange="toggleTask(${t.id})" />
+              <div class="task-title">${t.title}</div>
+            </div>
+            <div class="progress-bar"><div class="progress-fill" style="width:${t.progress}%;background:var(--${t.owner})"></div></div>
+            <div class="task-meta">
+              <span class="msg-tag ${t.owner}">${t.ownerName}</span>
+              <span style="font-size:11px;color:var(--text-muted)">${t.progress}%</span>
+            </div>
+          </div>
+        `).join('')}
+        <div class="task-group-title" style="margin-top:6px;"><span>已完成</span><span>${done.length}</span></div>
+        ${done.map(t => `
+          <div class="glass-card task-card" style="opacity:0.68;">
+            <div class="task-top">
+              <input type="checkbox" class="task-checkbox" checked onchange="toggleTask(${t.id})" />
+              <div class="task-title done">${t.title}</div>
+            </div>
+            <div class="task-meta">
+              <span class="msg-tag ${t.owner}">${t.ownerName}</span>
+              <span style="font-size:11px;color:var(--text-muted)">已完成</span>
+            </div>
+          </div>
+        `).join('')}
+      `;
+    } else if (state.rightTab === 'artifacts') {
+      container.innerHTML = `
+        <div class="task-group-title"><span>本频道共享产物</span><span>${state.artifacts.length}</span></div>
+        ${state.artifacts.map(a => `
+          <div class="glass-card artifact-card" onclick="openModal('${a.name}', '${a.desc}')">
+            <div class="artifact-info">
+              <div class="artifact-name">${a.name}</div>
+              <div class="artifact-sub">${a.sub}</div>
+            </div>
+            <span style="color:var(--text-muted);font-size:12px;">预览 ›</span>
+          </div>
+        `).join('')}
+      `;
+    } else {
+      container.innerHTML = `
+        <div class="task-group-title"><span>三方引擎桥接状态</span><span>本地</span></div>
+        ${state.agents.map(a => `
+          <div class="glass-card bridge-card">
+            <div class="bridge-row">
+              <strong style="font-size:12.5px;">${a.name}</strong>
+              <span class="status-pill idle"><span class="status-dot idle"></span>已连接</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-secondary);">通道：${a.protocol}</div>
+            <div class="bridge-path">${a.dir}</div>
+          </div>
+        `).join('')}
+      `;
+    }
+  }
+
+  function switchChannel(id) {
+    state.currentChannel = id;
+    const ch = state.channels.find(c => c.id === id);
+    if (ch) ch.unread = 0;
+    renderChannels();
+    renderMessages();
+  }
+
+  function addChannel() {
+    const name = prompt('输入新协作频道名称：', '新项目攻关组');
+    if (!name || !name.trim()) return;
+    const id = 'ch_' + Date.now();
+    state.channels.push({ id, name: name.trim(), desc: '三方自由协作频道', unread: 0 });
+    state.messages[id] = [
+      { sender: 'agy', name: '反重力 Antigravity', tag: 'UI 设计', time: '刚刚', text: `频道 #${name.trim()} 已建好，需要我们三个一起做什么？` }
+    ];
+    switchChannel(id);
+  }
+
+  function switchRightTab(btn, tab) {
+    document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.rightTab = tab;
+    renderRightPanel();
+  }
+
+  function toggleRightPanel() {
+    document.getElementById('rightPanel').classList.toggle('collapsed');
+  }
+
+  function setMode(btn, mode) {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.mode = mode;
+    renderMessages();
+    showToast(`已切换协作模式：${mode}`);
+  }
+
+  function selectTarget(btn) {
+    document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+    btn.classList.add('active');
+    state.selectedTarget = btn.dataset.target;
+  }
+
+  function insertMention(text) {
+    const input = document.getElementById('composerInput');
+    input.value = input.value.replace(/@$/, '') + text;
+    document.getElementById('mentionPopover').classList.remove('open');
+    input.focus();
+  }
+
+  function sendMessage() {
+    const input = document.getElementById('composerInput');
+    const raw = input.value.trim();
+    if (!raw) return;
+
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const formatted = raw
+      .replace(/@反重力/g, '<span class="mention agy">@反重力</span>')
+      .replace(/@Codex/gi, '<span class="mention codex">@Codex</span>')
+      .replace(/@DeepSeek Harness/gi, '<span class="mention dsh">@DeepSeek Harness</span>')
+      .replace(/@所有人/g, '<span class="mention all">@所有人</span>');
+
+    state.messages[state.currentChannel].push({
+      sender: 'owner', name: '你（产品负责人）', tag: '总控', time: timeStr, text: formatted
+    });
+    input.value = '';
+    renderMessages();
+
+    const responder = raw.includes('Codex') || state.selectedTarget === 'codex'
+      ? 'codex'
+      : (raw.includes('DeepSeek') || state.selectedTarget === 'dsh' ? 'dsh' : 'agy');
+
+    setAgentStatus(responder, 'working', '思考中', '正在阅读你刚发的消息…');
+
+    setTimeout(() => {
+      if (responder === 'agy') {
+        state.messages[state.currentChannel].push({
+          sender: 'agy', name: '反重力 Antigravity', tag: 'UI 设计', time: timeStr,
+          text: `收到！我马上按你的想法微调液态玻璃细节，<span class="mention codex">@Codex</span> 麻烦同步确认对应接口字段。`
+        });
+        setAgentStatus('agy', 'idle', '待命中', '已更新 UI 方案');
+        if (state.mode === '自动接力') {
+          setAgentStatus('codex', 'working', '接力中', '收到反重力点名，准备对齐接口…');
+          setTimeout(() => {
+            state.messages[state.currentChannel].push({
+              sender: 'codex', name: 'Codex', tag: '架构与工程', time: timeStr,
+              text: `收到 <span class="mention agy">@反重力</span>，接口和主题同步事件都已预留好。`
+            });
+            setAgentStatus('codex', 'idle', '待命中', '已对齐接口');
+            renderMessages();
+          }, 1050);
+        }
+      } else if (responder === 'codex') {
+        state.messages[state.currentChannel].push({
+          sender: 'codex', name: 'Codex', tag: '架构与工程', time: timeStr,
+          text: `收到指令，我这就去把后端逻辑补上，跑完测试发回频道。`
+        });
+        setAgentStatus('codex', 'idle', '待命中', '已接单处理');
+      } else {
+        state.messages[state.currentChannel].push({
+          sender: 'dsh', name: 'DeepSeek Harness', tag: '审查与推理', time: timeStr,
+          text: `明白，我会顺手把并发边界和异常恢复逻辑也一起核查一遍。`
+        });
+        setAgentStatus('dsh', 'idle', '待命中', '已记录审查项');
+      }
+      renderMessages();
+    }, 800);
+  }
+
+  function setAgentStatus(id, status, statusText, activity) {
+    const a = state.agents.find(x => x.id === id);
+    if (!a) return;
+    a.status = status;
+    a.statusText = statusText;
+    a.activity = activity;
+    renderAgents();
+  }
+
+  function approveCard(idx, approved) {
+    if (approved) {
+      showToast('已拍板通过！右侧任务看板已同步更新');
+      const t = state.tasks.find(x => x.id === 1);
+      if (t) { t.done = true; renderRightPanel(); }
+    } else {
+      showToast('已标记为继续微调，直接告诉我哪里还不够味');
+      document.getElementById('composerInput').focus();
+    }
+  }
+
+  function toggleTask(id) {
+    const t = state.tasks.find(x => x.id === id);
+    if (t) {
+      t.done = !t.done;
+      if (t.done) t.progress = 100;
+      renderRightPanel();
+    }
+  }
+
+  function addTask() {
+    const input = document.getElementById('newTaskInput');
+    const title = input.value.trim();
+    if (!title) return;
+    state.tasks.unshift({
+      id: Date.now(), title, owner: 'codex', ownerName: 'Codex', done: false, progress: 0
+    });
+    input.value = '';
+    renderRightPanel();
+  }
+
+  function inspectAgent(id) {
+    const a = state.agents.find(x => x.id === id);
+    if (!a) return;
+    openModal(
+      `${a.name} · 成员详情`,
+      `<p style="margin-bottom:8px;"><strong>职责：</strong>${a.role}</p>
+       <p style="margin-bottom:8px;"><strong>当前状态：</strong>${a.statusText}（${a.activity}）</p>
+       <p style="margin-bottom:8px;"><strong>工作目录：</strong><code>${a.dir}</code></p>
+       <p><strong>对接方式：</strong>${a.protocol}</p>`
+    );
+  }
+
+  function openModal(title, html) {
+    document.getElementById('modalTitle').textContent = title;
+    document.getElementById('modalBody').innerHTML = html;
+    document.getElementById('modalBackdrop').classList.add('open');
+  }
+
+  function closeModal() {
+    document.getElementById('modalBackdrop').classList.remove('open');
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => { t.classList.remove('show'); }, 2400);
+  }
+
+  const composerInput = document.getElementById('composerInput');
+  composerInput.addEventListener('input', (e) => {
+    document.getElementById('mentionPopover').classList.toggle('open', e.target.value.endsWith('@'));
+  });
+
+  composerInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+
+  renderChannels();
+  renderAgents();
+  renderMessages();
+  renderRightPanel();
+</script>
+</body>
+</html>
