@@ -49,7 +49,7 @@ function connect(){
      drafts.set(current.id,input.value)
      input.value=drafts.get(state.currentChannel)||''
      closeModal()
-     selectTarget(document.querySelector('.chip.all'))
+     selectTarget(document.querySelector('.chip.all'),false)
    }
    current=state.channels.find(c=>c.id===state.currentChannel)
    $('permission').value=current.permission
@@ -173,7 +173,22 @@ function switchChannel(channelId){send('channel:switch',{channelId})}
 function switchRightTab(btn,name){tab=name;all('.seg-btn').forEach(b=>b.classList.toggle('active',b===btn));renderRightPanel()}
 function toggleRightPanel(){$('rightPanel').classList.toggle('collapsed')}
 function setMode(btn,name){if(send('mode',{mode:modes[name]}))current.mode=modes[name]}
-function selectTarget(btn){target=btn.dataset.target;all('.chip').forEach(b=>b.classList.toggle('active',b===btn))}
+const chipMentions={all:'@所有人 ',agy:'@反重力 ',codex:'@Codex ',dsh:'@DeepSeek '}
+function selectTarget(btn,insert=true){
+ target=btn.dataset.target
+ all('.chip').forEach(b=>b.classList.toggle('active',b===btn))
+ if(!insert)return
+ const tag=chipMentions[target]
+ if(!tag)return
+ const start=input.selectionStart??input.value.length,end=input.selectionEnd??input.value.length
+ const before=input.value.slice(0,start),after=input.value.slice(end)
+ if(before.endsWith(tag)){input.focus();return}
+ const prefix=before&&!/\s$/.test(before)?' ':''
+ input.value=before+prefix+tag+after
+ const pos=before.length+prefix.length+tag.length
+ input.setSelectionRange(pos,pos)
+ input.focus()
+}
 function insertMention(text){input.value=input.value.replace(/@$/,'')+text;$('mentionPopover').classList.remove('open');input.focus()}
 function sendMessage(){
  if(!current)return showToast('正在连接 Hub')
