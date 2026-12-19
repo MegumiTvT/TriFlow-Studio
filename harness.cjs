@@ -152,7 +152,6 @@ async function run(options) {
   fs.writeFileSync(overlayPath, JSON.stringify(overlay, null, 2), { flag: 'wx' });
   const cli = path.join(runtime, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js');
   const args = ['--expose-internals', cli, '--profile', 'headless', '--patch', overlayPath, '--json'];
-  args.push('--permission-mode',options.write ? 'workspace-write' : 'read-only');
   if (options.sessionId) args.push('--session-id', options.sessionId);
   args.push('-');
   const childEnv = {
